@@ -1,0 +1,2909 @@
+/* ==========================================================================
+   千问皮肤插件 · settingsPanel.js
+   100% Shadow-DOM 隔离的「外观与皮肤设置中心」模态面板
+   挂载契约：globalThis.__QWEN_SKIN_SETTINGS_PANEL__ = { mount(runtime), open(), close(), toggle(), sync() }
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const HOST_ID = 'qw-skin-settings-host';
+  const Z_INDEX = 2147483645;
+  const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
+
+  const FALLBACK_ACCENTS = ['#e5b969', '#7ba3ff', '#9c8cff', '#5cd6d0', '#f4a27e'];
+
+  const ICONS = {
+    emblem: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c4.9 0 8.8 3.9 8.8 8.8 0 1.4-.3 2.7-.9 3.9L12 12.6l-7.9 3.3A8.7 8.7 0 0 1 3.2 12c0-4.9 3.9-8.8 8.8-8.8Z"/><path d="M12 3.2v9.4M7.2 5.4 12 12.6M16.8 5.4 12 12.6"/><circle cx="12" cy="18.2" r="1.4" fill="currentColor" stroke="none"/></svg>',
+    skins: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="6" height="6" rx="1.6"/><rect x="11" y="3.5" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6"/><path d="M14 11.5v5M11.5 14h5"/></svg>',
+    motion: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.8 1.55 4.25 4.25 1.55-4.25 1.55L10 14.4l-1.55-4.25L4.2 8.6l4.25-1.55L10 2.8Z"/><path d="M15.4 13.4v3.2M13.8 15h3.2M4.6 13.6v2.2M3.5 14.7h2.2"/></svg>',
+    tuning: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h7.5m3.5 0h2M3.5 10h2.5m3.5 0h7M3.5 14.5h9.5m3.5 0h0"/><circle cx="12.8" cy="5.5" r="1.8"/><circle cx="7.8" cy="10" r="1.8"/><circle cx="14.5" cy="14.5" r="1.8"/></svg>',
+    safety: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.7 16 5.1v4.7c0 3.7-2.55 6.3-6 7.5-3.45-1.2-6-3.8-6-7.5V5.1L10 2.7Z"/><path d="m7.5 10.1 1.75 1.75 3.45-3.55"/></svg>',
+    close: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m5.2 5.2 9.6 9.6m0-9.6-9.6 9.6"/></svg>',
+    play: '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M5.8 4.1a.9.9 0 0 1 1.36-.77l8.5 5.1a.9.9 0 0 1 0 1.54l-8.5 5.1A.9.9 0 0 1 5.8 14.3V4.1Z"/></svg>',
+    check: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.3 2.9 2.9 6.1-6.2"/></svg>',
+    reset: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 8.2A6.2 6.2 0 1 1 5.6 14"/><path d="M4.2 4.3v3.9h3.9"/></svg>',
+    download: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.6v8.6m0 0-3.2-3.2M10 12.2l3.2-3.2"/><path d="M4 14.2v1.3a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1.3"/></svg>',
+    plus: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 4.2v11.6M4.2 10h11.6"/></svg>',
+    pipette: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m14.8 3.6 1.6 1.6a1.4 1.4 0 0 1 0 2L14 9.6l.8.8-1 1-1.2-1.2-4.8 4.8a2.2 2.2 0 0 1-1.1.6l-2.4.5.5-2.4c.1-.4.3-.8.6-1.1l4.8-4.8-1.2-1.2 1-1 .8.8 2.4-2.4a1.4 1.4 0 0 1 2 0Z"/></svg>',
+    shield: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 15.8 5v4.6c0 3.5-2.4 6.1-5.8 7.3-3.4-1.2-5.8-3.8-5.8-7.3V5L10 2.8Z"/></svg>',
+    layers: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m10 3.2 7 3.8-7 3.8-7-3.8 7-3.8Z"/><path d="m3 10.6 7 3.8 7-3.8M3 14.1 10 17.8l7-3.7"/></svg>',
+    code: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6.5-3.5 3.5L7 13.5M13 6.5l3.5 3.5-3.5 3.5M11.2 4.5 8.8 15.5"/></svg>',
+    power: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M10 3.2v6"/><path d="M6.2 5.7a5.8 5.8 0 1 0 7.6 0"/></svg>'
+  };
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function isNativeSkin(skin) {
+    if (!skin) return true;
+    return skin.id === 'native' || skin.id === 'native-light' || skin.isNative === true;
+  }
+
+  function toPercent(value, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    if (n >= 0 && n <= 1) return Math.round(n * 100);
+    return Math.round(n);
+  }
+
+  function clamp(num, min, max) {
+    return Math.min(max, Math.max(min, num));
+  }
+
+  function normalizeHex(hex, fallback) {
+    if (typeof hex !== 'string') return fallback;
+    const cleaned = hex.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(cleaned)) return cleaned.toLowerCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(cleaned)) {
+      return (
+        '#' +
+        cleaned[1] + cleaned[1] +
+        cleaned[2] + cleaned[2] +
+        cleaned[3] + cleaned[3]
+      ).toLowerCase();
+    }
+    return fallback;
+  }
+
+  function formatSkinCode(skin, index) {
+    if (isNativeSkin(skin)) return '原版';
+    if (typeof skin.order === 'number' && Number.isFinite(skin.order)) {
+      return String(skin.order).padStart(2, '0');
+    }
+    if (skin.code) return String(skin.code);
+    return String(index + 1).padStart(2, '0');
+  }
+
+  const PANEL_CSS = `
+    :host {
+      all: initial;
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: ${Z_INDEX} !important;
+      pointer-events: none !important;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      color: #f4f6ff;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    :host([data-open="true"]) {
+      pointer-events: auto !important;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    .qw-overlay {
+      --gold: #e5b969;
+      --gold-bright: #f3d28f;
+      --gold-soft: rgba(229, 185, 105, 0.16);
+      --gold-line: rgba(229, 185, 105, 0.24);
+      --gold-line-strong: rgba(229, 185, 105, 0.48);
+      --bg-deep: #090d1c;
+      --bg-panel: rgba(13, 18, 38, 0.94);
+      --bg-card: rgba(20, 27, 54, 0.66);
+      --bg-card-hover: rgba(26, 35, 68, 0.82);
+      --bg-elev: rgba(28, 38, 74, 0.78);
+      --text-1: #f4f6ff;
+      --text-2: #c2cce6;
+      --text-3: #8c99be;
+      --ok: #5cd6a6;
+      --warn: #f0b25c;
+      --danger: #f27b86;
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: radial-gradient(circle at 75% 18%, rgba(44, 62, 128, 0.24), transparent 52%),
+                  rgba(5, 8, 19, 0.68);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), visibility 220ms linear;
+    }
+
+    .qw-overlay.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .qw-dialog {
+      position: relative;
+      width: min(900px, calc(100vw - 32px));
+      height: min(670px, calc(100vh - 36px));
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 20px;
+      background:
+        radial-gradient(620px 320px at 94% -4%, rgba(229, 185, 105, 0.13), transparent 64%),
+        radial-gradient(520px 360px at 12% 106%, rgba(108, 152, 255, 0.12), transparent 65%),
+        linear-gradient(160deg, rgba(16, 22, 46, 0.96) 0%, rgba(10, 14, 30, 0.98) 100%);
+      border: 1px solid var(--gold-line);
+      box-shadow:
+        0 34px 96px rgba(2, 4, 14, 0.78),
+        0 8px 28px rgba(2, 4, 14, 0.45),
+        0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      transform: translateY(12px) scale(0.975);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .qw-overlay.is-open .qw-dialog {
+      transform: translateY(0) scale(1);
+    }
+
+    /* Hairline gold crown accent */
+    .qw-dialog::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 8%;
+      right: 8%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent 0%, rgba(229, 185, 105, 0.62) 50%, transparent 100%);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* ================= Header ================= */
+    .qw-header {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 22px;
+      background: rgba(8, 12, 26, 0.52);
+      border-bottom: 1px solid rgba(229, 185, 105, 0.14);
+    }
+
+    .qw-head-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .qw-emblem {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      color: var(--gold-bright);
+      background: linear-gradient(145deg, rgba(229, 185, 105, 0.2), rgba(229, 185, 105, 0.05));
+      border: 1px solid rgba(229, 185, 105, 0.34);
+      box-shadow: 0 4px 14px rgba(229, 185, 105, 0.14);
+      flex: 0 0 auto;
+    }
+
+    .qw-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .qw-title {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      color: var(--text-1);
+      line-height: 1.2;
+    }
+
+    .qw-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: #e9cf96;
+      background: rgba(229, 185, 105, 0.1);
+      border: 1px solid rgba(229, 185, 105, 0.26);
+      white-space: nowrap;
+    }
+
+    .qw-status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(92, 214, 166, 0.85);
+    }
+
+    .qw-head-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 0 0 auto;
+    }
+
+    .qw-master-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 10px 5px 12px;
+      border-radius: 999px;
+      background: rgba(22, 30, 60, 0.72);
+      border: 1px solid rgba(229, 185, 105, 0.18);
+    }
+
+    .qw-master-label {
+      font-size: 12.5px;
+      font-weight: 550;
+      color: var(--text-2);
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .qw-master-wrap.is-on .qw-master-label {
+      color: var(--gold-bright);
+    }
+
+    .qw-head-sep {
+      width: 1px;
+      height: 20px;
+      background: rgba(229, 185, 105, 0.16);
+    }
+
+    .qw-close-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(196, 206, 232, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-2);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease;
+    }
+
+    .qw-close-btn:hover {
+      background: rgba(229, 185, 105, 0.14);
+      border-color: rgba(229, 185, 105, 0.34);
+      color: var(--text-1);
+    }
+
+    .qw-close-btn:active {
+      transform: scale(0.94);
+    }
+
+    .qw-close-btn:focus-visible,
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    /* ================= Body 2-column ================= */
+    .qw-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 196px 1fr;
+    }
+
+    .qw-sidebar {
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px 14px;
+      background: rgba(7, 10, 23, 0.46);
+      border-right: 1px solid rgba(229, 185, 105, 0.12);
+      gap: 4px;
+    }
+
+    .qw-tab-btn {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    .qw-tab-btn:hover {
+      background: rgba(123, 163, 255, 0.08);
+      color: var(--text-1);
+    }
+
+    .qw-tab-btn.is-active {
+      background: linear-gradient(135deg, rgba(229, 185, 105, 0.16), rgba(229, 185, 105, 0.06));
+      border-color: rgba(229, 185, 105, 0.28);
+      color: var(--gold-bright);
+      font-weight: 600;
+    }
+
+    .qw-tab-btn.is-active::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: 9px;
+      bottom: 9px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, var(--gold-bright), #c9923d);
+      box-shadow: 0 0 10px rgba(229, 185, 105, 0.65);
+    }
+
+    .qw-tab-icon {
+      display: inline-flex;
+      opacity: 0.86;
+      flex: 0 0 auto;
+    }
+
+    .qw-tab-btn.is-active .qw-tab-icon {
+      opacity: 1;
+    }
+
+    .qw-tab-count {
+      margin-left: auto;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-3);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .qw-tab-btn.is-active .qw-tab-count {
+      color: var(--gold-bright);
+      background: rgba(229, 185, 105, 0.16);
+    }
+
+    .qw-side-foot {
+      margin-top: auto;
+      padding: 12px 10px 4px;
+      border-top: 1px solid rgba(229, 185, 105, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .qw-side-meta {
+      font-size: 11.5px;
+      color: var(--text-3);
+      line-height: 1.45;
+    }
+
+    .qw-side-meta strong {
+      color: var(--text-2);
+      font-weight: 600;
+    }
+
+    .qw-side-kbd {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    /* ================= Main Pane ================= */
+    .qw-content {
+      position: relative;
+      overflow-y: auto;
+      padding: 20px 24px 26px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(229, 185, 105, 0.28) transparent;
+    }
+
+    .qw-content::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .qw-content::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .qw-content::-webkit-scrollbar-thumb {
+      background: rgba(229, 185, 105, 0.24);
+      border-radius: 999px;
+    }
+
+    .qw-content::-webkit-scrollbar-thumb:hover {
+      background: rgba(229, 185, 105, 0.42);
+    }
+
+    .qw-disabled-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(240, 178, 92, 0.1);
+      border: 1px solid rgba(240, 178, 92, 0.3);
+      color: #f7d9a8;
+      font-size: 12.5px;
+    }
+
+    .qw-disabled-banner.is-visible {
+      display: flex;
+    }
+
+    .qw-tab-pane {
+      display: none;
+      animation: qwFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .qw-tab-pane.is-active {
+      display: block;
+    }
+
+    @keyframes qwFadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .qw-sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 0 12px;
+    }
+
+    .qw-sec-title {
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .qw-sec-sub {
+      font-size: 12px;
+      color: var(--text-3);
+    }
+
+    .qw-sec {
+      margin-bottom: 20px;
+    }
+
+    .qw-sec:last-child {
+      margin-bottom: 0;
+    }
+
+    /* ================= Toggle Switch ================= */
+    .qw-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 40px;
+      height: 22px;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+
+    .qw-switch input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .qw-switch-track {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(148, 162, 199, 0.22);
+      border: 1px solid rgba(196, 206, 232, 0.2);
+      transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+    }
+
+    .qw-switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #e6ecff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+    }
+
+    .qw-switch input:checked + .qw-switch-track {
+      background: linear-gradient(135deg, #f2ce85, #d19940);
+      border-color: rgba(243, 210, 143, 0.65);
+      box-shadow: 0 0 14px rgba(229, 185, 105, 0.32);
+    }
+
+    .qw-switch input:checked + .qw-switch-track::after {
+      transform: translateX(18px);
+      background: #101426;
+    }
+
+    .qw-switch input:focus-visible + .qw-switch-track {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    /* ================= Setting Card & Rows ================= */
+    .qw-card {
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid rgba(229, 185, 105, 0.14);
+      overflow: hidden;
+    }
+
+    .qw-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 16px;
+      border-bottom: 1px solid rgba(196, 206, 232, 0.08);
+      transition: opacity 150ms ease;
+    }
+
+    .qw-row:last-child {
+      border-bottom: none;
+    }
+
+    .qw-row.is-dim {
+      opacity: 0.5;
+    }
+
+    .qw-row-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .qw-row-copy strong {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-1);
+      line-height: 1.35;
+    }
+
+    .qw-row-copy small {
+      font-size: 12px;
+      color: var(--text-3);
+      line-height: 1.45;
+    }
+
+    /* ================= Segmented Control ================= */
+    .qw-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(8, 11, 24, 0.72);
+      border: 1px solid rgba(196, 206, 232, 0.14);
+      gap: 2px;
+      flex: 0 0 auto;
+    }
+
+    .qw-seg button {
+      padding: 5px 11px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms ease, color 150ms ease;
+    }
+
+    .qw-seg button:hover {
+      color: var(--text-1);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .qw-seg button.is-active {
+      background: linear-gradient(135deg, rgba(229, 185, 105, 0.24), rgba(229, 185, 105, 0.12));
+      color: var(--gold-bright);
+      box-shadow: 0 0 0 1px rgba(229, 185, 105, 0.36) inset;
+      font-weight: 600;
+    }
+
+    /* ================= Buttons ================= */
+    .qw-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 120ms ease, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+      white-space: nowrap;
+    }
+
+    .qw-btn:active {
+      transform: scale(0.97);
+    }
+
+    .qw-btn-primary {
+      background: linear-gradient(135deg, #f3d28f 0%, #d49b42 100%);
+      color: #101426;
+      box-shadow: 0 6px 20px rgba(229, 185, 105, 0.28);
+    }
+
+    .qw-btn-primary:hover {
+      background: linear-gradient(135deg, #f8dca1 0%, #dfa84f 100%);
+      box-shadow: 0 8px 24px rgba(229, 185, 105, 0.4);
+    }
+
+    .qw-btn-ghost {
+      background: rgba(255, 255, 255, 0.045);
+      border-color: rgba(196, 206, 232, 0.18);
+      color: var(--text-1);
+    }
+
+    .qw-btn-ghost:hover {
+      background: rgba(229, 185, 105, 0.12);
+      border-color: rgba(229, 185, 105, 0.36);
+      color: var(--gold-bright);
+    }
+
+    .qw-btn-gold-outline {
+      background: rgba(229, 185, 105, 0.1);
+      border-color: rgba(229, 185, 105, 0.36);
+      color: var(--gold-bright);
+    }
+
+    .qw-btn-gold-outline:hover {
+      background: rgba(229, 185, 105, 0.18);
+      border-color: rgba(229, 185, 105, 0.56);
+    }
+
+    .qw-btn-danger {
+      background: rgba(242, 123, 134, 0.1);
+      border-color: rgba(242, 123, 134, 0.32);
+      color: #ffb0b8;
+    }
+
+    .qw-btn-danger:hover {
+      background: rgba(242, 123, 134, 0.2);
+      border-color: rgba(242, 123, 134, 0.52);
+      color: #ffd5d9;
+    }
+
+    .qw-btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    /* ================= Tab 1: Skin Cards ================= */
+    .qw-skin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .qw-skin-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+      border-radius: 15px;
+      overflow: hidden;
+      text-align: left;
+      font-family: inherit;
+      background: var(--bg-card);
+      border: 1px solid rgba(196, 206, 232, 0.14);
+      cursor: pointer;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+    }
+
+    .qw-skin-card:hover {
+      transform: translateY(-2px);
+      background: var(--bg-card-hover);
+      border-color: rgba(229, 185, 105, 0.38);
+      box-shadow: 0 12px 28px rgba(3, 6, 18, 0.42);
+    }
+
+    .qw-skin-card.is-active {
+      border-color: rgba(229, 185, 105, 0.78);
+      box-shadow:
+        0 0 0 1px rgba(229, 185, 105, 0.34),
+        0 14px 32px rgba(229, 185, 105, 0.14);
+    }
+
+    .qw-skin-thumb {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      background: #0c1024;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .qw-skin-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .qw-skin-card:hover .qw-skin-thumb img {
+      transform: scale(1.035);
+    }
+
+    .qw-skin-thumb-vignette {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(7, 10, 22, 0.28) 0%, rgba(7, 10, 22, 0.05) 45%, rgba(7, 10, 22, 0.65) 100%);
+      pointer-events: none;
+    }
+
+    /* Native mini-app preview illustration inside card */
+    .qw-native-preview {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: 32% 1fr;
+      background: #ffffff;
+    }
+
+    .qw-native-side {
+      background: #f3f5f8;
+      border-right: 1px solid #e5e8f0;
+      padding: 12px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .qw-native-bar {
+      height: 5px;
+      border-radius: 99px;
+      background: #d8deea;
+    }
+
+    .qw-native-main {
+      padding: 14px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .qw-native-pill {
+      width: 78%;
+      height: 22px;
+      border-radius: 8px;
+      background: #f6f8fc;
+      border: 1px solid #dfe4f0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 5px;
+    }
+
+    .qw-native-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #426eff;
+    }
+
+    /* Subtle mini UI silhouette over themed wallpaper */
+    .qw-mini-ui {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      width: 56%;
+      height: 44px;
+      border-radius: 8px;
+      background: rgba(11, 16, 36, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 9px;
+      pointer-events: none;
+    }
+
+    .qw-mini-ui.is-light {
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(24, 30, 62, 0.12);
+    }
+
+    .qw-mini-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 68%;
+    }
+
+    .qw-mini-lines i {
+      display: block;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(244, 246, 255, 0.52);
+    }
+
+    .qw-mini-ui.is-light .qw-mini-lines i {
+      background: rgba(29, 31, 64, 0.36);
+    }
+
+    .qw-mini-lines i:last-child {
+      width: 62%;
+      opacity: 0.65;
+    }
+
+    .qw-mini-accent {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    .qw-thumb-top {
+      position: absolute;
+      top: 9px;
+      left: 9px;
+      right: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      z-index: 2;
+    }
+
+    .qw-thumb-tags {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .qw-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+      background: rgba(9, 13, 28, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f4f6ff;
+      backdrop-filter: blur(8px);
+    }
+
+    .qw-chip-gold {
+      background: rgba(229, 185, 105, 0.24);
+      border-color: rgba(229, 185, 105, 0.55);
+      color: #fae3b0;
+    }
+
+    .qw-active-pill {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 650;
+      background: linear-gradient(135deg, #f3d28f, #d39b43);
+      color: #101426;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .qw-skin-card.is-active .qw-active-pill {
+      display: inline-flex;
+    }
+
+    .qw-skin-info {
+      padding: 12px 14px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 auto;
+    }
+
+    .qw-skin-name-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .qw-skin-name {
+      font-size: 14.5px;
+      font-weight: 650;
+      color: var(--text-1);
+      line-height: 1.3;
+    }
+
+    .qw-ground-tag {
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-3);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .qw-skin-sub {
+      font-size: 12px;
+      color: var(--gold);
+      opacity: 0.92;
+    }
+
+    .qw-skin-card.is-native .qw-skin-sub {
+      color: #93b0ff;
+    }
+
+    .qw-skin-desc {
+      margin: 2px 0 0;
+      font-size: 11.8px;
+      line-height: 1.5;
+      color: var(--text-3);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Dashed future skin pack card */
+    .qw-future-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 9px;
+      min-height: 218px;
+      padding: 20px 16px;
+      border-radius: 15px;
+      background: rgba(16, 22, 46, 0.34);
+      border: 1.5px dashed rgba(229, 185, 105, 0.28);
+      color: var(--text-2);
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 160ms ease, background 160ms ease;
+    }
+
+    .qw-future-card:hover {
+      border-color: rgba(229, 185, 105, 0.54);
+      background: rgba(229, 185, 105, 0.06);
+    }
+
+    .qw-future-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      color: var(--gold);
+      background: rgba(229, 185, 105, 0.1);
+      border: 1px solid rgba(229, 185, 105, 0.24);
+    }
+
+    .qw-future-card strong {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+
+    .qw-future-card small {
+      font-size: 12px;
+      color: var(--text-3);
+      line-height: 1.5;
+      max-width: 240px;
+    }
+
+    .qw-future-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 5px;
+      margin-top: 2px;
+    }
+
+    .qw-future-pills span {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      color: var(--text-3);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    /* ================= Tab 2: Motion & Intro Hero ================= */
+    .qw-intro-hero {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      border-radius: 16px;
+      overflow: hidden;
+      background:
+        radial-gradient(280px 180px at 90% 20%, rgba(229, 185, 105, 0.2), transparent 70%),
+        linear-gradient(135deg, rgba(24, 33, 68, 0.9) 0%, rgba(15, 21, 44, 0.92) 100%);
+      border: 1px solid rgba(229, 185, 105, 0.3);
+    }
+
+    .qw-intro-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .qw-intro-kicker {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .qw-intro-title {
+      font-size: 15.5px;
+      font-weight: 650;
+      color: var(--text-1);
+    }
+
+    .qw-intro-line {
+      font-size: 12.2px;
+      color: var(--text-2);
+      line-height: 1.45;
+    }
+
+    /* ================= Tab 3: Tuning Sliders ================= */
+    .qw-tuning-notice {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      border-radius: 13px;
+      background: rgba(123, 163, 255, 0.1);
+      border: 1px solid rgba(123, 163, 255, 0.28);
+      color: var(--text-1);
+      font-size: 12.8px;
+    }
+
+    .qw-tuning-notice.is-visible {
+      display: flex;
+    }
+
+    .qw-tuning-wrap.is-locked {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .qw-slider-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .qw-slider-card {
+      padding: 12px 14px 13px;
+      border-radius: 13px;
+      background: var(--bg-card);
+      border: 1px solid rgba(229, 185, 105, 0.13);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .qw-slider-card.is-wide {
+      grid-column: 1 / -1;
+    }
+
+    .qw-slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .qw-slider-label {
+      font-size: 12.8px;
+      font-weight: 550;
+      color: var(--text-1);
+    }
+
+    .qw-slider-val {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--gold-bright);
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(229, 185, 105, 0.12);
+      border: 1px solid rgba(229, 185, 105, 0.22);
+    }
+
+    .qw-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        var(--gold) 0%,
+        var(--gold) var(--pct, 50%),
+        rgba(196, 206, 232, 0.18) var(--pct, 50%),
+        rgba(196, 206, 232, 0.18) 100%
+      );
+      cursor: pointer;
+      outline: none;
+    }
+
+    .qw-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f9e4b4;
+      border: 2px solid #13182f;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(229, 185, 105, 0.7);
+      cursor: pointer;
+      transition: transform 120ms ease;
+    }
+
+    .qw-range::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+
+    .qw-range::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f9e4b4;
+      border: 2px solid #13182f;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    /* Accent Swatches */
+    .qw-swatches {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    .qw-swatch {
+      position: relative;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+    }
+
+    .qw-swatch:hover {
+      transform: scale(1.1);
+    }
+
+    .qw-swatch.is-active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px #0d1226, 0 0 0 4px var(--gold);
+    }
+
+    .qw-swatch-check {
+      display: none;
+      color: #0e1224;
+    }
+
+    .qw-swatch.is-active .qw-swatch-check {
+      display: inline-flex;
+    }
+
+    .qw-color-custom {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px 4px 6px;
+      border-radius: 999px;
+      background: rgba(9, 13, 28, 0.72);
+      border: 1px solid rgba(229, 185, 105, 0.24);
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-2);
+      transition: border-color 150ms ease, color 150ms ease;
+    }
+
+    .qw-color-custom:hover {
+      border-color: rgba(229, 185, 105, 0.5);
+      color: var(--text-1);
+    }
+
+    .qw-color-custom input[type="color"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    .qw-color-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      display: grid;
+      place-items: center;
+      color: #101426;
+    }
+
+    /* WCAG Contrast Strip */
+    .qw-contrast-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .qw-contrast-item {
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid rgba(196, 206, 232, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .qw-contrast-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .qw-contrast-name {
+      font-size: 11.8px;
+      color: var(--text-2);
+    }
+
+    .qw-contrast-grade {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 650;
+    }
+
+    .qw-contrast-grade.is-pass {
+      color: #82f0c4;
+      background: rgba(92, 214, 166, 0.14);
+      border: 1px solid rgba(92, 214, 166, 0.34);
+    }
+
+    .qw-contrast-grade.is-warn {
+      color: #ffd089;
+      background: rgba(240, 178, 92, 0.14);
+      border: 1px solid rgba(240, 178, 92, 0.36);
+    }
+
+    .qw-contrast-ratio {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-1);
+    }
+
+    .qw-contrast-bar {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .qw-contrast-bar i {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #5cd6a6, #e5b969);
+      transition: width 200ms ease;
+    }
+
+    .qw-contrast-bar.is-warn i {
+      background: linear-gradient(90deg, #f27b86, #f0b25c);
+    }
+
+    .qw-tuning-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(229, 185, 105, 0.12);
+    }
+
+    /* ================= Tab 4: Safety & Shortcuts ================= */
+    .qw-kbd-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .qw-kbd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(196, 206, 232, 0.08);
+    }
+
+    .qw-kbd-row:last-child {
+      border-bottom: none;
+    }
+
+    .qw-kbd-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .qw-kbd {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--gold-bright);
+      background: rgba(9, 13, 28, 0.85);
+      border: 1px solid rgba(229, 185, 105, 0.3);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+    }
+
+    .qw-kbd-alt {
+      color: var(--text-3);
+      font-size: 11px;
+    }
+
+    .qw-arch-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px;
+    }
+
+    .qw-arch-card {
+      padding: 13px 14px;
+      border-radius: 13px;
+      background: var(--bg-card);
+      border: 1px solid rgba(229, 185, 105, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .qw-arch-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--gold-bright);
+      font-size: 13px;
+      font-weight: 620;
+    }
+
+    .qw-arch-card p {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-3);
+    }
+
+    .qw-arch-card code {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--gold-bright);
+      background: rgba(229, 185, 105, 0.12);
+    }
+
+    /* ================= Toast ================= */
+    .qw-toast {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%) translateY(12px);
+      padding: 9px 15px;
+      border-radius: 999px;
+      background: rgba(12, 17, 36, 0.96);
+      border: 1px solid rgba(229, 185, 105, 0.46);
+      color: var(--gold-bright);
+      font-size: 12.5px;
+      font-weight: 550;
+      box-shadow: 0 12px 32px rgba(2, 4, 14, 0.65);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 10;
+      max-width: calc(100% - 36px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .qw-toast.is-show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 720px) {
+      .qw-body {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+
+      .qw-sidebar {
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 10px 12px;
+        border-right: none;
+        border-bottom: 1px solid rgba(229, 185, 105, 0.12);
+      }
+
+      .qw-tab-btn {
+        width: auto;
+        white-space: nowrap;
+        padding: 8px 11px;
+      }
+
+      .qw-tab-btn.is-active::before {
+        display: none;
+      }
+
+      .qw-side-foot {
+        display: none;
+      }
+
+      .qw-skin-grid,
+      .qw-slider-grid,
+      .qw-contrast-grid,
+      .qw-arch-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .qw-intro-hero {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  `;
+
+  function buildTemplate() {
+    const primaryOpenKbd = IS_MAC ? '⌘⇧K' : 'Ctrl+Shift+K';
+    const altOpenKbd = IS_MAC ? 'Ctrl+Shift+K' : '⌘⇧K';
+    const primaryOffKbd = IS_MAC ? '⌘⇧0' : 'Ctrl+Shift+0';
+    const altOffKbd = IS_MAC ? 'Ctrl+Shift+0' : '⌘⇧0';
+
+    return `
+      <div class="qw-overlay" data-role="overlay" aria-hidden="true">
+        <div class="qw-dialog" role="dialog" aria-modal="true" aria-labelledby="qw-panel-title">
+          <!-- Header -->
+          <header class="qw-header">
+            <div class="qw-head-left">
+              <div class="qw-emblem" aria-hidden="true">${ICONS.emblem}</div>
+              <div class="qw-title-wrap">
+                <h2 class="qw-title" id="qw-panel-title">外观与皮肤</h2>
+                <span class="qw-status-badge"><i class="qw-status-dot" aria-hidden="true"></i>语义 Token 隔离 · 抗升级</span>
+              </div>
+            </div>
+            <div class="qw-head-right">
+              <label class="qw-master-wrap" data-role="master-wrap" title="关闭即一键回退原版千问">
+                <span class="qw-master-label" data-role="master-label">皮肤已开启</span>
+                <span class="qw-switch">
+                  <input type="checkbox" data-control="enabled" aria-label="皮肤总开关" />
+                  <span class="qw-switch-track"></span>
+                </span>
+              </label>
+              <span class="qw-head-sep" aria-hidden="true"></span>
+              <button type="button" class="qw-close-btn" data-action="close" title="关闭 (Esc)" aria-label="关闭设置中心">
+                ${ICONS.close}
+              </button>
+            </div>
+          </header>
+
+          <!-- Body -->
+          <div class="qw-body">
+            <!-- Left Navigation -->
+            <nav class="qw-sidebar" aria-label="外观与皮肤分区">
+              <button type="button" class="qw-tab-btn is-active" data-tab="skins">
+                <span class="qw-tab-icon">${ICONS.skins}</span>
+                <span>皮肤方案</span>
+                <span class="qw-tab-count" data-role="skin-count">2</span>
+              </button>
+              <button type="button" class="qw-tab-btn" data-tab="motion">
+                <span class="qw-tab-icon">${ICONS.motion}</span>
+                <span>开场与动效</span>
+              </button>
+              <button type="button" class="qw-tab-btn" data-tab="tuning">
+                <span class="qw-tab-icon">${ICONS.tuning}</span>
+                <span>视觉精调</span>
+              </button>
+              <button type="button" class="qw-tab-btn" data-tab="safety">
+                <span class="qw-tab-icon">${ICONS.safety}</span>
+                <span>兼容与安全</span>
+              </button>
+
+              <div class="qw-side-foot">
+                <div class="qw-side-meta">当前方案：<strong data-role="side-active-name">青花星穹</strong></div>
+                <div class="qw-side-kbd">
+                  <kbd class="qw-kbd">${primaryOpenKbd}</kbd><span>唤起</span>
+                  <kbd class="qw-kbd">${primaryOffKbd}</kbd><span>回退</span>
+                </div>
+              </div>
+            </nav>
+
+            <!-- Main Content -->
+            <main class="qw-content" data-role="content">
+              <div class="qw-disabled-banner" data-role="disabled-banner">
+                <span>皮肤总开关已关闭，当前为原生千问界面。点击任意皮肤卡片或重新开启即可瞬间生效。</span>
+                <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="enable-master">重新开启皮肤</button>
+              </div>
+
+              <!-- TAB 1: 皮肤方案 -->
+              <section class="qw-tab-pane is-active" data-pane="skins" aria-label="皮肤方案">
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">已装载皮肤方案</span>
+                    <span class="qw-sec-sub">点击卡片即刻切换，无需刷新页面</span>
+                  </div>
+                  <div class="qw-skin-grid" data-role="skin-grid"></div>
+                </div>
+              </section>
+
+              <!-- TAB 2: 开场与动效 -->
+              <section class="qw-tab-pane" data-pane="motion" aria-label="开场与动效">
+                <div class="qw-intro-hero">
+                  <div class="qw-intro-copy">
+                    <span class="qw-intro-kicker" data-role="intro-kicker">LADY QWEN · CINEMATIC INTRO</span>
+                    <strong class="qw-intro-title" data-role="intro-title">青花星穹 · 执扇启卷</strong>
+                    <span class="qw-intro-line" data-role="intro-line">代码描线 → 粒子聚像 → 光波绽放，点击或按 Esc 随时跳过</span>
+                  </div>
+                  <button type="button" class="qw-btn qw-btn-primary" data-action="play-intro">
+                    ${ICONS.play}
+                    <span>立即全屏试播开场动画</span>
+                  </button>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">启动开场演出</span>
+                    <span class="qw-sec-sub">全屏 100vw × 100vh Shadow DOM 独立渲染</span>
+                  </div>
+                  <div class="qw-card">
+                    <div class="qw-row">
+                      <div class="qw-row-copy">
+                        <strong>启动千问时展示全屏开场动画</strong>
+                        <small>进入千问时以代码绘人与主题粒子开场，自动淡出至对话界面</small>
+                      </div>
+                      <label class="qw-switch">
+                        <input type="checkbox" data-control="introEnabled" />
+                        <span class="qw-switch-track"></span>
+                      </label>
+                    </div>
+                    <div class="qw-row" data-role="intro-freq-row">
+                      <div class="qw-row-copy">
+                        <strong>开场播放频次</strong>
+                        <small>按会话、每日首次或每次刷新触发开场动画</small>
+                      </div>
+                      <div class="qw-seg" data-control="introFrequency" role="radiogroup" aria-label="开场播放频次">
+                        <button type="button" data-value="session">每次启动</button>
+                        <button type="button" data-value="daily">每日首次</button>
+                        <button type="button" data-value="always">每次刷新</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">交互与氛围动效</span>
+                    <span class="qw-sec-sub">每一项均可独立开关，实时生效</span>
+                  </div>
+                  <div class="qw-card">
+                    <div class="qw-row">
+                      <div class="qw-row-copy">
+                        <strong>点击鼠标特效动效</strong>
+                        <small>点击页面时绽放主题星芒粒子与微光涟漪反馈，不喜欢可随时独立关闭</small>
+                      </div>
+                      <label class="qw-switch">
+                        <input type="checkbox" data-control="clickEffects" />
+                        <span class="qw-switch-track"></span>
+                      </label>
+                    </div>
+                    <div class="qw-row">
+                      <div class="qw-row-copy">
+                        <strong>背景粒子与鼠标光轨</strong>
+                        <small>悬浮环境星尘与柔和光标拖尾，自动避让输入与阅读焦点</small>
+                      </div>
+                      <label class="qw-switch">
+                        <input type="checkbox" data-control="particlesEnabled" />
+                        <span class="qw-switch-track"></span>
+                      </label>
+                    </div>
+                    <div class="qw-row">
+                      <div class="qw-row-copy">
+                        <strong>2.5D 视差与呼吸活感</strong>
+                        <small>壁纸景深微视差与氛围微光呼吸，赋予工作台细腻空间层次</small>
+                      </div>
+                      <label class="qw-switch">
+                        <input type="checkbox" data-control="parallaxEnabled" />
+                        <span class="qw-switch-track"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- TAB 3: 视觉精调 -->
+              <section class="qw-tab-pane" data-pane="tuning" aria-label="视觉精调">
+                <div class="qw-tuning-notice" data-role="tuning-native-notice">
+                  <span>当前选择的是「原版千问」，视觉精调仅作用于主题皮肤。</span>
+                  <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="switch-first-skin">切换到主题皮肤</button>
+                </div>
+
+                <div class="qw-tuning-wrap" data-role="tuning-wrap">
+                  <div class="qw-sec">
+                    <div class="qw-sec-head">
+                      <span class="qw-sec-title">壁纸、毛玻璃与阅读保护</span>
+                      <span class="qw-sec-sub" data-role="tuning-skin-label">正在精调：青花星穹</span>
+                    </div>
+                    <div class="qw-slider-grid">
+                      <label class="qw-slider-card">
+                        <span class="qw-slider-head">
+                          <span class="qw-slider-label">壁纸显示透明度</span>
+                          <span class="qw-slider-val" data-readout="wpOpacity">86%</span>
+                        </span>
+                        <input class="qw-range" type="range" min="10" max="100" step="1" data-control="wpOpacity" />
+                      </label>
+
+                      <label class="qw-slider-card">
+                        <span class="qw-slider-head">
+                          <span class="qw-slider-label">壁纸景深模糊</span>
+                          <span class="qw-slider-val" data-readout="wpBlur">0 px</span>
+                        </span>
+                        <input class="qw-range" type="range" min="0" max="14" step="1" data-control="wpBlur" />
+                      </label>
+
+                      <label class="qw-slider-card">
+                        <span class="qw-slider-head">
+                          <span class="qw-slider-label">侧栏与输入框毛玻璃不透明度</span>
+                          <span class="qw-slider-val" data-readout="surfaceOpacity">80%</span>
+                        </span>
+                        <input class="qw-range" type="range" min="45" max="98" step="1" data-control="surfaceOpacity" />
+                      </label>
+
+                      <label class="qw-slider-card">
+                        <span class="qw-slider-head">
+                          <span class="qw-slider-label">居中阅读保护柔雾 Scrim</span>
+                          <span class="qw-slider-val" data-readout="scrimOpacity">72%</span>
+                        </span>
+                        <input class="qw-range" type="range" min="0" max="100" step="1" data-control="scrimOpacity" />
+                      </label>
+
+                      <label class="qw-slider-card is-wide">
+                        <span class="qw-slider-head">
+                          <span class="qw-slider-label">壁纸横向构图对齐</span>
+                          <span class="qw-slider-val" data-readout="wpPosX">82%</span>
+                        </span>
+                        <input class="qw-range" type="range" min="35" max="100" step="1" data-control="wpPosX" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="qw-sec">
+                    <div class="qw-sec-head">
+                      <span class="qw-sec-title">强调色与组件气质</span>
+                      <span class="qw-sec-sub">实时改写 --ty-theme-primary 与圆角比例</span>
+                    </div>
+                    <div class="qw-card">
+                      <div class="qw-row">
+                        <div class="qw-row-copy">
+                          <strong>主按钮与强调色</strong>
+                          <small>选择预设主题色或通过取色器自由定制</small>
+                        </div>
+                        <div class="qw-swatches" data-role="accent-swatches"></div>
+                      </div>
+                      <div class="qw-row">
+                        <div class="qw-row-copy">
+                          <strong>组件圆角气质</strong>
+                          <small>调整侧栏、卡片、输入框与胶囊按钮的几何边角</small>
+                        </div>
+                        <div class="qw-seg" data-control="radiusStyle" role="radiogroup" aria-label="组件圆角气质">
+                          <button type="button" data-value="sharp">机能直角</button>
+                          <button type="button" data-value="balanced">经典平衡</button>
+                          <button type="button" data-value="soft">柔和萌系</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="qw-sec">
+                    <div class="qw-sec-head">
+                      <span class="qw-sec-title">右下角大小姐陪伴挂件</span>
+                      <span class="qw-sec-sub">独立 Shadow DOM 层，点击可交互</span>
+                    </div>
+                    <div class="qw-card">
+                      <div class="qw-row">
+                        <div class="qw-row-copy">
+                          <strong>挂件形态</strong>
+                          <small>默认隐藏保持纯净办公视野，可按喜好开启 Q 版或正比立绘</small>
+                        </div>
+                        <div class="qw-seg" data-control="mascotMode" role="radiogroup" aria-label="挂件形态">
+                          <button type="button" data-value="none">隐藏</button>
+                          <button type="button" data-value="chibi">官方 Q 版</button>
+                          <button type="button" data-value="fullbody">正比立绘</button>
+                        </div>
+                      </div>
+                      <div class="qw-row" data-role="mascot-opacity-row">
+                        <div class="qw-row-copy">
+                          <strong>挂件透明度</strong>
+                          <small>柔和调整立绘存在感，避免干扰长文阅读</small>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:10px;width:min(240px,46%);">
+                          <input class="qw-range" type="range" min="20" max="100" step="1" data-control="mascotOpacity" />
+                          <span class="qw-slider-val" data-readout="mascotOpacity">90%</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="qw-sec">
+                    <div class="qw-sec-head">
+                      <span class="qw-sec-title">WCAG AA 实时对比度质检</span>
+                      <span class="qw-sec-sub">自动监测正文、次级文本与主按钮可读性</span>
+                    </div>
+                    <div class="qw-contrast-grid" data-role="contrast-grid">
+                      <div class="qw-contrast-item" data-contrast="primary">
+                        <div class="qw-contrast-top">
+                          <span class="qw-contrast-name">主正文文字</span>
+                          <span class="qw-contrast-grade is-pass" data-c-grade="primary">AAA</span>
+                        </div>
+                        <div class="qw-contrast-ratio" data-c-ratio="primary">-- : 1</div>
+                        <div class="qw-contrast-bar" data-c-bar="primary"><i style="width:85%"></i></div>
+                      </div>
+                      <div class="qw-contrast-item" data-contrast="secondary">
+                        <div class="qw-contrast-top">
+                          <span class="qw-contrast-name">次级说明文字</span>
+                          <span class="qw-contrast-grade is-pass" data-c-grade="secondary">AA</span>
+                        </div>
+                        <div class="qw-contrast-ratio" data-c-ratio="secondary">-- : 1</div>
+                        <div class="qw-contrast-bar" data-c-bar="secondary"><i style="width:70%"></i></div>
+                      </div>
+                      <div class="qw-contrast-item" data-contrast="button">
+                        <div class="qw-contrast-top">
+                          <span class="qw-contrast-name">主按钮前景色</span>
+                          <span class="qw-contrast-grade is-pass" data-c-grade="button">AA</span>
+                        </div>
+                        <div class="qw-contrast-ratio" data-c-ratio="button">-- : 1</div>
+                        <div class="qw-contrast-bar" data-c-bar="button"><i style="width:72%"></i></div>
+                      </div>
+                    </div>
+
+                    <div class="qw-tuning-actions">
+                      <button type="button" class="qw-btn qw-btn-ghost" data-action="reset-skin">
+                        ${ICONS.reset}
+                        <span>恢复该皮肤默认参数</span>
+                      </button>
+                      <button type="button" class="qw-btn qw-btn-gold-outline" data-action="export-skin">
+                        ${ICONS.download}
+                        <span>导出当前 skin.json</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- TAB 4: 兼容与安全 -->
+              <section class="qw-tab-pane" data-pane="safety" aria-label="兼容与安全">
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">页面入口控制</span>
+                    <span class="qw-sec-sub">极简无打扰设计</span>
+                  </div>
+                  <div class="qw-card">
+                    <div class="qw-row">
+                      <div class="qw-row-copy">
+                        <strong>在千问界面内显示换肤设置入口按钮</strong>
+                        <small>左下角悬浮徽章（可沿左边缘上下拖拽避让内容）；关闭后仍可用快捷键随时唤起</small>
+                      </div>
+                      <label class="qw-switch">
+                        <input type="checkbox" data-control="showEntryButton" />
+                        <span class="qw-switch-track"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">全局快捷键与应急回退</span>
+                    <span class="qw-sec-sub">任何时候都能 1 秒掌控或安全退出</span>
+                  </div>
+                  <div class="qw-card qw-kbd-list">
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>随时唤起 / 关闭皮肤设置中心</strong>
+                        <small>在千问任意页面全局生效，不受弹窗或 DOM 改版影响</small>
+                      </div>
+                      <div class="qw-kbd-group">
+                        <kbd class="qw-kbd">${primaryOpenKbd}</kbd>
+                        <span class="qw-kbd-alt">/ ${altOpenKbd}</span>
+                      </div>
+                    </div>
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>紧急关闭皮肤并回退原版千问</strong>
+                        <small>极端改版或排查界面异常时的最高优先级安全阀</small>
+                      </div>
+                      <div class="qw-kbd-group">
+                        <kbd class="qw-kbd">${primaryOffKbd}</kbd>
+                        <span class="qw-kbd-alt">/ ${altOffKbd}</span>
+                      </div>
+                    </div>
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>URL 安全模式（本次访问跳过皮肤）</strong>
+                        <small>在千问网址末尾加上参数即可临时纯原生启动，便于对照测试</small>
+                      </div>
+                      <div class="qw-kbd-group">
+                        <kbd class="qw-kbd">?qw-skin=off</kbd>
+                      </div>
+                    </div>
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>一键立即安全回退</strong>
+                        <small>关闭皮肤总开关并移除全部视觉覆盖层，不丢失你的自定义参数</small>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-danger qw-btn-sm" data-action="emergency-disable">
+                        ${ICONS.power}
+                        <span>紧急关闭皮肤</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">抗千问升级保活机制</span>
+                    <span class="qw-sec-sub">面向长期稳定运行的工程隔离设计</span>
+                  </div>
+                  <div class="qw-arch-grid">
+                    <div class="qw-arch-card">
+                      <div class="qw-arch-head">${ICONS.shield}<span>驻留于 .app 本体之外</span></div>
+                      <p>以独立扩展机制加载，从不修改 <code>Qianwen.app</code> 程序包与签名。千问客户端自动更新后，插件零重装、自动保活。</p>
+                    </div>
+                    <div class="qw-arch-card">
+                      <div class="qw-arch-head">${ICONS.code}<span>仅覆写 --ty-* 语义 Token</span></div>
+                      <p>严格绑定 <code>@ali/qianwen-theme</code> 语义设计变量，零依赖 Webpack 打包随机哈希类名，前端重构也不失效。</p>
+                    </div>
+                    <div class="qw-arch-card">
+                      <div class="qw-arch-head">${ICONS.layers}<span>Shadow DOM 完全隔离</span></div>
+                      <p>开场动画层、本设置控制中心、立绘挂件与悬浮入口全部封装在独立 Shadow DOM 中，互不污染样式与事件流。</p>
+                    </div>
+                    <div class="qw-arch-card">
+                      <div class="qw-arch-head">${ICONS.motion}<span>多入口自愈挂载</span></div>
+                      <p>结合快捷键、千问原生设置菜单语义探测注入与左下角悬浮徽章兜底，即使菜单改版也永不失联。</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </main>
+          </div>
+
+          <!-- Inline Toast -->
+          <div class="qw-toast" data-role="toast" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ================= Module State =================
+  let runtime = null;
+  let hostEl = null;
+  let shadowRoot = null;
+  let isOpen = false;
+  let activeTab = 'skins';
+  let unsubscribe = null;
+  let lastCatalogSig = '';
+  let lastAccentSkinSig = '';
+  let toastTimer = null;
+  let prevFocusedEl = null;
+  let pendingSliderFrames = Object.create(null);
+
+  const refs = {};
+
+  function safeResolveAsset(path) {
+    if (!path) return '';
+    try {
+      if (runtime && typeof runtime.resolveAssetUrl === 'function') {
+        return runtime.resolveAssetUrl(path);
+      }
+    } catch (_) {}
+    return path;
+  }
+
+  function getActiveSkin(catalog, settings) {
+    if (!Array.isArray(catalog) || !catalog.length) return null;
+    const id = settings && settings.activeSkinId;
+    return catalog.find(s => s && s.id === id) || catalog[0];
+  }
+
+  function getFirstThemedSkin(catalog) {
+    if (!Array.isArray(catalog)) return null;
+    return catalog.find(s => s && !isNativeSkin(s)) || null;
+  }
+
+  function getEffectiveAccent(skin, tuning) {
+    const presets = (skin && (skin.accentPresets || skin.accents)) || FALLBACK_ACCENTS;
+    const raw =
+      (tuning && tuning.accent) ||
+      (skin && skin.tokens && skin.tokens['--ty-theme-primary']) ||
+      presets[0] ||
+      '#e5b969';
+    return normalizeHex(raw, '#e5b969');
+  }
+
+  function showToast(msg) {
+    if (!refs.toast) return;
+    refs.toast.textContent = msg;
+    refs.toast.classList.add('is-show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (refs.toast) refs.toast.classList.remove('is-show');
+    }, 2400);
+  }
+
+  function copyTextFallback(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+      (document.body || document.documentElement).appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (_) {}
+  }
+
+  function triggerDownload(filename, content) {
+    try {
+      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 200);
+    } catch (_) {}
+  }
+
+  function updateRangeFill(input) {
+    if (!input) return;
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    const val = Number(input.value || 0);
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    input.style.setProperty('--pct', clamp(pct, 0, 100).toFixed(1) + '%');
+  }
+
+  function setSliderValue(key, numericVal, formattedText) {
+    const input = refs.sliders[key];
+    const readout = refs.readouts[key];
+    if (input && shadowRoot.activeElement !== input) {
+      input.value = String(numericVal);
+    }
+    if (input) updateRangeFill(input);
+    if (readout) readout.textContent = formattedText;
+  }
+
+  function setSegmentedActive(container, activeValue) {
+    if (!container) return;
+    const btns = container.querySelectorAll('button[data-value]');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      const on = b.getAttribute('data-value') === String(activeValue);
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
+
+  function setActiveTab(tabId) {
+    activeTab = tabId;
+    if (!shadowRoot) return;
+    const tabs = shadowRoot.querySelectorAll('.qw-tab-btn[data-tab]');
+    for (let i = 0; i < tabs.length; i++) {
+      const btn = tabs[i];
+      const on = btn.getAttribute('data-tab') === tabId;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    const panes = shadowRoot.querySelectorAll('.qw-tab-pane[data-pane]');
+    for (let i = 0; i < panes.length; i++) {
+      const pane = panes[i];
+      pane.classList.toggle('is-active', pane.getAttribute('data-pane') === tabId);
+    }
+    if (refs.content) refs.content.scrollTop = 0;
+  }
+
+  function renderSkinCatalog(catalog) {
+    const grid = refs.skinGrid;
+    if (!grid) return;
+
+    const parts = [];
+    for (let i = 0; i < catalog.length; i++) {
+      const skin = catalog[i];
+      if (!skin || !skin.id) continue;
+      const native = isNativeSkin(skin);
+      const code = formatSkinCode(skin, i);
+      const ground = skin.baseGround || skin.ground || (native ? 'light' : 'dark');
+      const groundLabel = ground === 'light' ? '浅色' : '暗色';
+      const rawWp = (skin.assets && skin.assets.wallpaper) || skin.wallpaper || '';
+      const wpUrl = rawWp ? safeResolveAsset(rawWp) : '';
+      const accent = normalizeHex(
+        (skin.tokens && skin.tokens['--ty-theme-primary']) ||
+          (skin.accentPresets && skin.accentPresets[0]) ||
+          '#e5b969',
+        '#e5b969'
+      );
+      const baseBg = (skin.tokens && skin.tokens['--ty-background-base']) || '#0e1224';
+      const wpPosX = skin.defaults && Number.isFinite(Number(skin.defaults.wpPosX)) ? Number(skin.defaults.wpPosX) : 80;
+
+      let thumbInner = '';
+      if (native || !wpUrl) {
+        thumbInner = `
+          <div class="qw-native-preview" aria-hidden="true">
+            <div class="qw-native-side">
+              <span class="qw-native-bar" style="width:66%;background:#cbd3e6;"></span>
+              <span class="qw-native-bar" style="width:88%;"></span>
+              <span class="qw-native-bar" style="width:72%;"></span>
+              <span class="qw-native-bar" style="width:54%;margin-top:auto;"></span>
+            </div>
+            <div class="qw-native-main">
+              <span class="qw-native-bar" style="width:46%;height:7px;background:#2a3145;"></span>
+              <div class="qw-native-pill"><span class="qw-native-dot"></span></div>
+            </div>
+          </div>
+        `;
+      } else {
+        thumbInner = `
+          <img src="${escapeHtml(wpUrl)}" alt="" loading="lazy" decoding="async" style="object-position:${clamp(wpPosX, 0, 100)}% 24%;" />
+          <div class="qw-skin-thumb-vignette"></div>
+          <div class="qw-mini-ui ${ground === 'light' ? 'is-light' : ''}" aria-hidden="true">
+            <div class="qw-mini-lines"><i></i><i></i></div>
+            <span class="qw-mini-accent" style="background:${escapeHtml(accent)};"></span>
+          </div>
+        `;
+      }
+
+      const badgeHtml = skin.badge
+        ? `<span class="qw-chip ${native ? 'qw-chip-code' : 'qw-chip-gold'}">${escapeHtml(skin.badge)}</span>`
+        : '';
+
+      parts.push(`
+        <button type="button" class="qw-skin-card ${native ? 'is-native' : ''}" data-skin-id="${escapeHtml(skin.id)}">
+          <div class="qw-skin-thumb" style="background:${escapeHtml(baseBg)};">
+            ${thumbInner}
+            <div class="qw-thumb-top">
+              <div class="qw-thumb-tags">
+                <span class="qw-chip">${escapeHtml(code)}</span>
+                ${badgeHtml}
+              </div>
+              <span class="qw-active-pill">${ICONS.check}<span>使用中</span></span>
+            </div>
+          </div>
+          <div class="qw-skin-info">
+            <div class="qw-skin-name-row">
+              <span class="qw-skin-name">${escapeHtml(skin.name || skin.id)}</span>
+              <span class="qw-ground-tag">${groundLabel}</span>
+            </div>
+            <span class="qw-skin-sub">${escapeHtml(skin.subtitle || (native ? '千问原生默认视觉' : '声明式主题皮肤'))}</span>
+            <p class="qw-skin-desc">${escapeHtml(skin.description || '')}</p>
+          </div>
+        </button>
+      `);
+    }
+
+    // Future-ready extensible dashed card
+    parts.push(`
+      <button type="button" class="qw-future-card" data-action="future-skins">
+        <span class="qw-future-icon" aria-hidden="true">${ICONS.plus}</span>
+        <strong>更多皮肤包</strong>
+        <small>即将支持 02~06 与 .qwskin.zip 导入</small>
+        <div class="qw-future-pills" aria-hidden="true">
+          <span>02 云间茶会</span>
+          <span>03 赛博霓虹</span>
+          <span>04 落樱书阁</span>
+          <span>05 墨韵宣纸</span>
+          <span>06 暖金夜读</span>
+        </div>
+      </button>
+    `);
+
+    grid.innerHTML = parts.join('');
+  }
+
+  function renderAccentSwatches(skin, currentAccent) {
+    const container = refs.accentSwatches;
+    if (!container) return;
+
+    const presets = (skin && (skin.accentPresets || skin.accents)) || FALLBACK_ACCENTS;
+    const normCurrent = normalizeHex(currentAccent, '#e5b969');
+    const skinSig = (skin ? skin.id : 'none') + ':' + presets.join(',');
+
+    if (lastAccentSkinSig !== skinSig) {
+      lastAccentSkinSig = skinSig;
+      const swatchesHtml = presets
+        .map(hex => {
+          const h = normalizeHex(hex, '#e5b969');
+          return `
+            <button type="button" class="qw-swatch" data-accent="${escapeHtml(h)}" style="background:${escapeHtml(h)};" title="强调色 ${escapeHtml(h.toUpperCase())}" aria-label="选择强调色 ${escapeHtml(h)}">
+              <span class="qw-swatch-check">${ICONS.check}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      container.innerHTML = `
+        ${swatchesHtml}
+        <label class="qw-color-custom" title="自定义强调色">
+          <span class="qw-color-dot" data-role="custom-color-dot" style="background:${escapeHtml(normCurrent)};">${ICONS.pipette}</span>
+          <span data-role="custom-color-hex">${escapeHtml(normCurrent.toUpperCase())}</span>
+          <input type="color" data-control="accentColor" value="${escapeHtml(normCurrent)}" aria-label="自定义强调色" />
+        </label>
+      `;
+    }
+
+    // Update active states in-place without destroying <input type="color">
+    const btns = container.querySelectorAll('.qw-swatch[data-accent]');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      b.classList.toggle('is-active', b.getAttribute('data-accent') === normCurrent);
+    }
+    const dot = container.querySelector('[data-role="custom-color-dot"]');
+    const hexEl = container.querySelector('[data-role="custom-color-hex"]');
+    const picker = container.querySelector('input[data-control="accentColor"]');
+    if (dot) dot.style.background = normCurrent;
+    if (hexEl) hexEl.textContent = normCurrent.toUpperCase();
+    if (picker && shadowRoot.activeElement !== picker) {
+      picker.value = normCurrent;
+    }
+  }
+
+  function updateContrastReadout(skin, tuning) {
+    let scores = null;
+    try {
+      if (runtime && typeof runtime.computeContrast === 'function' && skin) {
+        scores = runtime.computeContrast(skin, tuning);
+      }
+    } catch (_) {
+      scores = null;
+    }
+
+    const keys = [
+      { key: 'primary', minAA: 4.5, minAAA: 7.0, allowLarge: false },
+      { key: 'secondary', minAA: 4.5, minAAA: 7.0, allowLarge: true },
+      { key: 'button', minAA: 4.5, minAAA: 7.0, allowLarge: true }
+    ];
+
+    for (let i = 0; i < keys.length; i++) {
+      const cfg = keys[i];
+      const raw = scores && Number(scores[cfg.key]);
+      const valid = Number.isFinite(raw) && raw > 0;
+      const ratioEl = shadowRoot.querySelector(`[data-c-ratio="${cfg.key}"]`);
+      const gradeEl = shadowRoot.querySelector(`[data-c-grade="${cfg.key}"]`);
+      const barEl = shadowRoot.querySelector(`[data-c-bar="${cfg.key}"]`);
+      const fillEl = barEl ? barEl.querySelector('i') : null;
+
+      if (!valid) {
+        if (ratioEl) ratioEl.textContent = '-- : 1';
+        if (gradeEl) {
+          gradeEl.textContent = '--';
+          gradeEl.className = 'qw-contrast-grade is-pass';
+        }
+        if (fillEl) fillEl.style.width = '0%';
+        continue;
+      }
+
+      if (ratioEl) ratioEl.textContent = `${raw.toFixed(1)} : 1`;
+
+      let label = '偏低';
+      let pass = false;
+      if (raw >= cfg.minAAA) {
+        label = 'AAA';
+        pass = true;
+      } else if (raw >= cfg.minAA) {
+        label = 'AA';
+        pass = true;
+      } else if (cfg.allowLarge && raw >= 3.0) {
+        label = 'AA 大字';
+        pass = true;
+      }
+
+      if (gradeEl) {
+        gradeEl.textContent = label;
+        gradeEl.className = 'qw-contrast-grade ' + (pass ? 'is-pass' : 'is-warn');
+      }
+      if (barEl) {
+        barEl.classList.toggle('is-warn', !pass);
+      }
+      if (fillEl) {
+        fillEl.style.width = clamp((raw / 15) * 100, 8, 100).toFixed(1) + '%';
+      }
+    }
+  }
+
+  function scheduleOverride(skinId, key, value) {
+    if (!runtime || typeof runtime.setSkinOverride !== 'function' || !skinId) return;
+    if (pendingSliderFrames[key]) {
+      cancelAnimationFrame(pendingSliderFrames[key]);
+    }
+    pendingSliderFrames[key] = requestAnimationFrame(() => {
+      delete pendingSliderFrames[key];
+      Promise.resolve(runtime.setSkinOverride(skinId, key, value)).catch(() => {});
+    });
+  }
+
+  function commitOverrideNow(skinId, key, value) {
+    if (!runtime || typeof runtime.setSkinOverride !== 'function' || !skinId) return;
+    if (pendingSliderFrames[key]) {
+      cancelAnimationFrame(pendingSliderFrames[key]);
+      delete pendingSliderFrames[key];
+    }
+    Promise.resolve(runtime.setSkinOverride(skinId, key, value)).catch(() => {});
+  }
+
+  function handleWindowKeyDown(e) {
+    if (!isOpen) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  }
+
+  function bindEvents() {
+    // Backdrop click to close
+    refs.overlay.addEventListener('mousedown', e => {
+      if (e.target === refs.overlay) {
+        close();
+      }
+    });
+
+    // Prevent Qianwen global hotkeys from intercepting keys typed inside modal (except Escape & global Cmd/Ctrl+Shift+K/0)
+    refs.dialog.addEventListener('keydown', e => {
+      if (e.key === 'Escape') return;
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey) {
+        const lower = (e.key || '').toLowerCase();
+        if (lower === 'k' || e.code === 'KeyK' || e.code === 'Digit0' || e.key === '0' || e.key === ')') {
+          return;
+        }
+      }
+      e.stopPropagation();
+    });
+
+    // Click delegation inside Shadow DOM
+    refs.dialog.addEventListener('click', e => {
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+
+      // Tab buttons
+      const tabBtn = target.closest('.qw-tab-btn[data-tab]');
+      if (tabBtn) {
+        setActiveTab(tabBtn.getAttribute('data-tab'));
+        return;
+      }
+
+      // Action buttons
+      const actionBtn = target.closest('[data-action]');
+      if (actionBtn) {
+        const action = actionBtn.getAttribute('data-action');
+        if (action === 'close') {
+          close();
+          return;
+        }
+        if (action === 'enable-master' && runtime) {
+          const catalog = runtime.getCatalog() || [];
+          const settings = runtime.getSettings() || {};
+          const firstReal = getFirstThemedSkin(catalog);
+          const patch = { enabled: true };
+          if (settings.activeSkinId === 'native' && firstReal) {
+            patch.activeSkinId = firstReal.id;
+          }
+          Promise.resolve(runtime.updateSettings(patch)).then(() => {
+            showToast('已重新开启千问主题皮肤');
+          });
+          return;
+        }
+        if (action === 'switch-first-skin' && runtime) {
+          const firstReal = getFirstThemedSkin(runtime.getCatalog() || []);
+          if (firstReal) {
+            Promise.resolve(runtime.updateSettings({ enabled: true, activeSkinId: firstReal.id })).then(() => {
+              showToast(`已切换至「${firstReal.name}」`);
+            });
+          }
+          return;
+        }
+        if (action === 'play-intro' && runtime) {
+          const catalog = runtime.getCatalog() || [];
+          const settings = runtime.getSettings() || {};
+          const active = getActiveSkin(catalog, settings);
+          const targetSkin = active && !isNativeSkin(active) ? active : getFirstThemedSkin(catalog);
+          close();
+          if (typeof runtime.playIntro === 'function') {
+            runtime.playIntro(targetSkin ? targetSkin.id : undefined);
+          }
+          return;
+        }
+        if (action === 'future-skins') {
+          showToast('后续 02~06 皮肤包与 .qwskin.zip 导入即将上线，引擎已就绪');
+          return;
+        }
+        if (action === 'reset-skin' && runtime) {
+          const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+          if (active && !isNativeSkin(active) && typeof runtime.resetSkinOverrides === 'function') {
+            Promise.resolve(runtime.resetSkinOverrides(active.id)).then(() => {
+              showToast(`已恢复「${active.name}」默认视觉参数`);
+            });
+          }
+          return;
+        }
+        if (action === 'export-skin' && runtime) {
+          const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+          if (active && typeof runtime.exportSkinJson === 'function') {
+            const jsonText = runtime.exportSkinJson(active.id);
+            const filename = `qwen-skin-${active.id}.json`;
+            triggerDownload(filename, jsonText);
+            copyTextFallback(jsonText).then(() => {
+              showToast(`已复制并下载 ${filename}`);
+            });
+          }
+          return;
+        }
+        if (action === 'emergency-disable' && runtime) {
+          if (typeof runtime.emergencyDisable === 'function') {
+            Promise.resolve(runtime.emergencyDisable()).then(() => {
+              showToast('已紧急关闭皮肤并回退至原版千问');
+            });
+          } else {
+            Promise.resolve(runtime.updateSettings({ enabled: false })).then(() => {
+              showToast('已关闭皮肤并回退至原版千问');
+            });
+          }
+          return;
+        }
+      }
+
+      // Skin selection card
+      const skinCard = target.closest('.qw-skin-card[data-skin-id]');
+      if (skinCard && runtime) {
+        const skinId = skinCard.getAttribute('data-skin-id');
+        const catalog = runtime.getCatalog() || [];
+        const picked = catalog.find(s => s && s.id === skinId);
+        if (!picked) return;
+        const patch = isNativeSkin(picked)
+          ? { activeSkinId: picked.id }
+          : { enabled: true, activeSkinId: picked.id };
+        Promise.resolve(runtime.updateSettings(patch)).then(() => {
+          showToast(`已切换方案：${picked.name || picked.id}`);
+        });
+        return;
+      }
+
+      // Accent preset swatch
+      const swatchBtn = target.closest('.qw-swatch[data-accent]');
+      if (swatchBtn && runtime) {
+        const hex = swatchBtn.getAttribute('data-accent');
+        const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+        if (active && !isNativeSkin(active) && hex) {
+          commitOverrideNow(active.id, 'accent', hex);
+        }
+        return;
+      }
+
+      // Segmented controls
+      const segBtn = target.closest('.qw-seg button[data-value]');
+      if (segBtn && runtime) {
+        const segGroup = segBtn.closest('.qw-seg[data-control]');
+        if (!segGroup) return;
+        const ctrl = segGroup.getAttribute('data-control');
+        const val = segBtn.getAttribute('data-value');
+        if (ctrl === 'introFrequency') {
+          Promise.resolve(runtime.updateSettings({ introFrequency: val })).catch(() => {});
+          return;
+        }
+        const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+        if (active && !isNativeSkin(active)) {
+          if (ctrl === 'radiusStyle' || ctrl === 'mascotMode') {
+            commitOverrideNow(active.id, ctrl, val);
+          }
+        }
+      }
+    });
+
+    // Checkbox / toggle changes
+    refs.dialog.addEventListener('change', e => {
+      const el = e.target;
+      if (!el || !runtime) return;
+      const ctrl = el.getAttribute('data-control');
+      if (!ctrl) return;
+
+      if (el.type === 'checkbox') {
+        const checked = !!el.checked;
+        if (ctrl === 'enabled') {
+          const catalog = runtime.getCatalog() || [];
+          const settings = runtime.getSettings() || {};
+          const patch = { enabled: checked };
+          if (checked && settings.activeSkinId === 'native') {
+            const firstReal = getFirstThemedSkin(catalog);
+            if (firstReal) patch.activeSkinId = firstReal.id;
+          }
+          Promise.resolve(runtime.updateSettings(patch)).then(() => {
+            showToast(checked ? '已开启千问主题皮肤' : '已关闭皮肤，回退原版千问');
+          });
+          return;
+        }
+        if (
+          ctrl === 'introEnabled' ||
+          ctrl === 'clickEffects' ||
+          ctrl === 'particlesEnabled' ||
+          ctrl === 'parallaxEnabled' ||
+          ctrl === 'showEntryButton'
+        ) {
+          const patch = {};
+          patch[ctrl] = checked;
+          Promise.resolve(runtime.updateSettings(patch)).catch(() => {});
+          return;
+        }
+      }
+
+      if (el.type === 'color' && ctrl === 'accentColor') {
+        const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+        if (active && !isNativeSkin(active)) {
+          commitOverrideNow(active.id, 'accent', el.value);
+        }
+        return;
+      }
+
+      if (el.type === 'range') {
+        handleSliderEvent(el, ctrl, true);
+      }
+    });
+
+    // Live slider & color picker input events
+    refs.dialog.addEventListener('input', e => {
+      const el = e.target;
+      if (!el || !runtime) return;
+      const ctrl = el.getAttribute('data-control');
+      if (!ctrl) return;
+
+      if (el.type === 'range') {
+        handleSliderEvent(el, ctrl, false);
+        return;
+      }
+
+      if (el.type === 'color' && ctrl === 'accentColor') {
+        const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+        if (active && !isNativeSkin(active)) {
+          const dot = shadowRoot.querySelector('[data-role="custom-color-dot"]');
+          const hexEl = shadowRoot.querySelector('[data-role="custom-color-hex"]');
+          if (dot) dot.style.background = el.value;
+          if (hexEl) hexEl.textContent = el.value.toUpperCase();
+          scheduleOverride(active.id, 'accent', el.value);
+        }
+      }
+    });
+
+    window.addEventListener('keydown', handleWindowKeyDown, true);
+  }
+
+  function handleSliderEvent(el, ctrl, immediate) {
+    const raw = Number(el.value);
+    if (!Number.isFinite(raw)) return;
+    updateRangeFill(el);
+
+    const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+    if (!active || isNativeSkin(active)) return;
+
+    let storeVal = raw;
+    let display = String(raw);
+
+    if (ctrl === 'wpOpacity' || ctrl === 'surfaceOpacity' || ctrl === 'scrimOpacity' || ctrl === 'mascotOpacity') {
+      storeVal = Number((raw / 100).toFixed(2));
+      display = `${Math.round(raw)}%`;
+    } else if (ctrl === 'wpBlur') {
+      storeVal = Math.round(raw);
+      display = `${Math.round(raw)} px`;
+    } else if (ctrl === 'wpPosX') {
+      storeVal = Math.round(raw);
+      display = `${Math.round(raw)}%`;
+    } else {
+      return;
+    }
+
+    if (refs.readouts[ctrl]) {
+      refs.readouts[ctrl].textContent = display;
+    }
+
+    if (immediate) {
+      commitOverrideNow(active.id, ctrl, storeVal);
+    } else {
+      scheduleOverride(active.id, ctrl, storeVal);
+    }
+  }
+
+  function ensureDomMounted() {
+    if (hostEl && hostEl.isConnected && shadowRoot) return;
+
+    const existing = document.getElementById(HOST_ID);
+    if (existing) {
+      existing.remove();
+    }
+
+    hostEl = document.createElement('div');
+    hostEl.id = HOST_ID;
+    hostEl.setAttribute('data-open', 'false');
+    shadowRoot = hostEl.attachShadow({ mode: 'open' });
+
+    const styleEl = document.createElement('style');
+    styleEl.textContent = PANEL_CSS;
+    shadowRoot.appendChild(styleEl);
+
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = buildTemplate();
+    while (wrapper.firstChild) {
+      shadowRoot.appendChild(wrapper.firstChild);
+    }
+
+    (document.documentElement || document.body).appendChild(hostEl);
+
+    // Cache DOM refs for zero-jank surgical updates
+    refs.overlay = shadowRoot.querySelector('[data-role="overlay"]');
+    refs.dialog = shadowRoot.querySelector('.qw-dialog');
+    refs.content = shadowRoot.querySelector('[data-role="content"]');
+    refs.masterWrap = shadowRoot.querySelector('[data-role="master-wrap"]');
+    refs.masterLabel = shadowRoot.querySelector('[data-role="master-label"]');
+    refs.disabledBanner = shadowRoot.querySelector('[data-role="disabled-banner"]');
+    refs.skinCount = shadowRoot.querySelector('[data-role="skin-count"]');
+    refs.sideActiveName = shadowRoot.querySelector('[data-role="side-active-name"]');
+    refs.skinGrid = shadowRoot.querySelector('[data-role="skin-grid"]');
+    refs.introKicker = shadowRoot.querySelector('[data-role="intro-kicker"]');
+    refs.introTitle = shadowRoot.querySelector('[data-role="intro-title"]');
+    refs.introLine = shadowRoot.querySelector('[data-role="intro-line"]');
+    refs.introFreqRow = shadowRoot.querySelector('[data-role="intro-freq-row"]');
+    refs.tuningNotice = shadowRoot.querySelector('[data-role="tuning-native-notice"]');
+    refs.tuningWrap = shadowRoot.querySelector('[data-role="tuning-wrap"]');
+    refs.tuningSkinLabel = shadowRoot.querySelector('[data-role="tuning-skin-label"]');
+    refs.accentSwatches = shadowRoot.querySelector('[data-role="accent-swatches"]');
+    refs.mascotOpacityRow = shadowRoot.querySelector('[data-role="mascot-opacity-row"]');
+    refs.toast = shadowRoot.querySelector('[data-role="toast"]');
+
+    refs.checks = {
+      enabled: shadowRoot.querySelector('input[data-control="enabled"]'),
+      introEnabled: shadowRoot.querySelector('input[data-control="introEnabled"]'),
+      clickEffects: shadowRoot.querySelector('input[data-control="clickEffects"]'),
+      particlesEnabled: shadowRoot.querySelector('input[data-control="particlesEnabled"]'),
+      parallaxEnabled: shadowRoot.querySelector('input[data-control="parallaxEnabled"]'),
+      showEntryButton: shadowRoot.querySelector('input[data-control="showEntryButton"]')
+    };
+
+    refs.segs = {
+      introFrequency: shadowRoot.querySelector('.qw-seg[data-control="introFrequency"]'),
+      radiusStyle: shadowRoot.querySelector('.qw-seg[data-control="radiusStyle"]'),
+      mascotMode: shadowRoot.querySelector('.qw-seg[data-control="mascotMode"]')
+    };
+
+    refs.sliders = {
+      wpOpacity: shadowRoot.querySelector('input[data-control="wpOpacity"]'),
+      wpBlur: shadowRoot.querySelector('input[data-control="wpBlur"]'),
+      surfaceOpacity: shadowRoot.querySelector('input[data-control="surfaceOpacity"]'),
+      scrimOpacity: shadowRoot.querySelector('input[data-control="scrimOpacity"]'),
+      wpPosX: shadowRoot.querySelector('input[data-control="wpPosX"]'),
+      mascotOpacity: shadowRoot.querySelector('input[data-control="mascotOpacity"]')
+    };
+
+    refs.readouts = {
+      wpOpacity: shadowRoot.querySelector('[data-readout="wpOpacity"]'),
+      wpBlur: shadowRoot.querySelector('[data-readout="wpBlur"]'),
+      surfaceOpacity: shadowRoot.querySelector('[data-readout="surfaceOpacity"]'),
+      scrimOpacity: shadowRoot.querySelector('[data-readout="scrimOpacity"]'),
+      wpPosX: shadowRoot.querySelector('[data-readout="wpPosX"]'),
+      mascotOpacity: shadowRoot.querySelector('[data-readout="mascotOpacity"]')
+    };
+
+    bindEvents();
+  }
+
+  function sync() {
+    if (!runtime) return;
+    ensureDomMounted();
+
+    const catalog = (typeof runtime.getCatalog === 'function' ? runtime.getCatalog() : []) || [];
+    const settings = (typeof runtime.getSettings === 'function' ? runtime.getSettings() : {}) || {};
+    const enabled = settings.enabled !== false;
+    const activeSkin = getActiveSkin(catalog, settings);
+    const activeIsNative = isNativeSkin(activeSkin);
+    const effectiveSkin = activeSkin && !activeIsNative ? activeSkin : getFirstThemedSkin(catalog) || activeSkin;
+    const tuning =
+      effectiveSkin && typeof runtime.getEffectiveTuning === 'function'
+        ? runtime.getEffectiveTuning(effectiveSkin) || {}
+        : (effectiveSkin && effectiveSkin.defaults) || {};
+
+    // Header master switch
+    if (refs.checks.enabled) refs.checks.enabled.checked = enabled;
+    if (refs.masterWrap) refs.masterWrap.classList.toggle('is-on', enabled);
+    if (refs.masterLabel) refs.masterLabel.textContent = enabled ? '皮肤已开启' : '已回退原版';
+    if (refs.disabledBanner) refs.disabledBanner.classList.toggle('is-visible', !enabled);
+
+    // Sidebar summary
+    if (refs.skinCount) refs.skinCount.textContent = String(catalog.length);
+    if (refs.sideActiveName) {
+      refs.sideActiveName.textContent = !enabled
+        ? '原版千问（已关闭）'
+        : activeSkin
+          ? activeSkin.name || activeSkin.id
+          : '未选择';
+    }
+
+    // Tab 1: Skin Catalog Grid (rebuild only when catalog changes)
+    const sig = catalog.map(s => `${s && s.id}:${s && s.name}:${s && s.badge}`).join('|');
+    if (sig !== lastCatalogSig) {
+      lastCatalogSig = sig;
+      renderSkinCatalog(catalog);
+    }
+
+    // Highlight active skin card in-place
+    if (refs.skinGrid) {
+      const cards = refs.skinGrid.querySelectorAll('.qw-skin-card[data-skin-id]');
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        const cardId = card.getAttribute('data-skin-id');
+        const isCardNative = card.classList.contains('is-native');
+        const selected = enabled
+          ? activeSkin && cardId === activeSkin.id
+          : isCardNative;
+        card.classList.toggle('is-active', !!selected);
+        card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      }
+    }
+
+    // Tab 2: Intro & Motion
+    const introSource = activeSkin && !activeIsNative && activeSkin.intro
+      ? activeSkin
+      : getFirstThemedSkin(catalog);
+    if (introSource && introSource.intro) {
+      if (refs.introKicker) refs.introKicker.textContent = introSource.intro.kicker || 'LADY QWEN · CINEMATIC INTRO';
+      if (refs.introTitle) refs.introTitle.textContent = introSource.intro.title || introSource.name || '主题全屏开场';
+      if (refs.introLine) refs.introLine.textContent = introSource.intro.line || '点击或按 Esc 可随时跳过';
+    }
+
+    const introOn = settings.introEnabled !== false;
+    if (refs.checks.introEnabled) refs.checks.introEnabled.checked = introOn;
+    if (refs.introFreqRow) refs.introFreqRow.classList.toggle('is-dim', !introOn);
+    setSegmentedActive(refs.segs.introFrequency, settings.introFrequency || 'session');
+
+    if (refs.checks.clickEffects) refs.checks.clickEffects.checked = settings.clickEffects !== false;
+    if (refs.checks.particlesEnabled) refs.checks.particlesEnabled.checked = settings.particlesEnabled !== false;
+    if (refs.checks.parallaxEnabled) refs.checks.parallaxEnabled.checked = settings.parallaxEnabled !== false;
+
+    // Tab 3: Visual Tuning
+    const lockTuning = activeIsNative || !enabled;
+    if (refs.tuningNotice) refs.tuningNotice.classList.toggle('is-visible', activeIsNative);
+    if (refs.tuningWrap) refs.tuningWrap.classList.toggle('is-locked', lockTuning);
+    if (refs.tuningSkinLabel && effectiveSkin) {
+      refs.tuningSkinLabel.textContent = `正在精调：${effectiveSkin.name || effectiveSkin.id}`;
+    }
+
+    const wpOpacityPct = clamp(toPercent(tuning.wpOpacity, 86), 10, 100);
+    const wpBlurPx = clamp(Math.round(Number(tuning.wpBlur != null ? tuning.wpBlur : 0)), 0, 14);
+    const surfacePct = clamp(toPercent(tuning.surfaceOpacity, 80), 45, 98);
+    const scrimPct = clamp(toPercent(tuning.scrimOpacity, 72), 0, 100);
+    const wpPosXPct = clamp(Math.round(Number(tuning.wpPosX != null ? tuning.wpPosX : 82)), 35, 100);
+    const mascotPct = clamp(toPercent(tuning.mascotOpacity, 90), 20, 100);
+
+    setSliderValue('wpOpacity', wpOpacityPct, `${wpOpacityPct}%`);
+    setSliderValue('wpBlur', wpBlurPx, `${wpBlurPx} px`);
+    setSliderValue('surfaceOpacity', surfacePct, `${surfacePct}%`);
+    setSliderValue('scrimOpacity', scrimPct, `${scrimPct}%`);
+    setSliderValue('wpPosX', wpPosXPct, `${wpPosXPct}%`);
+    setSliderValue('mascotOpacity', mascotPct, `${mascotPct}%`);
+
+    const accent = getEffectiveAccent(effectiveSkin, tuning);
+    renderAccentSwatches(effectiveSkin, accent);
+
+    setSegmentedActive(refs.segs.radiusStyle, tuning.radiusStyle || 'soft');
+
+    const mascotMode = tuning.mascotMode || 'none';
+    setSegmentedActive(refs.segs.mascotMode, mascotMode);
+    if (refs.mascotOpacityRow) {
+      refs.mascotOpacityRow.classList.toggle('is-dim', mascotMode === 'none');
+    }
+
+    updateContrastReadout(effectiveSkin, tuning);
+
+    // Tab 4: Safety
+    if (refs.checks.showEntryButton) {
+      refs.checks.showEntryButton.checked = settings.showEntryButton !== false;
+    }
+  }
+
+  function open() {
+    if (!runtime && globalThis.__QWEN_SKIN_RUNTIME__) {
+      mount(globalThis.__QWEN_SKIN_RUNTIME__);
+    }
+    ensureDomMounted();
+    sync();
+    if (isOpen) return;
+
+    prevFocusedEl = document.activeElement;
+    isOpen = true;
+    hostEl.setAttribute('data-open', 'true');
+    refs.overlay.classList.add('is-open');
+    refs.overlay.setAttribute('aria-hidden', 'false');
+
+    // Focus close or active tab for smooth keyboard ergonomics
+    requestAnimationFrame(() => {
+      if (isOpen && shadowRoot) {
+        const activeBtn = shadowRoot.querySelector('.qw-tab-btn.is-active');
+        if (activeBtn && typeof activeBtn.focus === 'function') {
+          activeBtn.focus({ preventScroll: true });
+        }
+      }
+    });
+  }
+
+  function close() {
+    if (!isOpen) return;
+    isOpen = false;
+    if (hostEl) hostEl.setAttribute('data-open', 'false');
+    if (refs.overlay) {
+      refs.overlay.classList.remove('is-open');
+      refs.overlay.setAttribute('aria-hidden', 'true');
+    }
+    if (prevFocusedEl && typeof prevFocusedEl.focus === 'function' && prevFocusedEl.isConnected) {
+      try {
+        prevFocusedEl.focus({ preventScroll: true });
+      } catch (_) {}
+    }
+    prevFocusedEl = null;
+  }
+
+  function toggle() {
+    if (isOpen) {
+      close();
+    } else {
+      open();
+    }
+  }
+
+  function mount(rt) {
+    runtime = rt || globalThis.__QWEN_SKIN_RUNTIME__ || null;
+    if (typeof unsubscribe === 'function') {
+      try {
+        unsubscribe();
+      } catch (_) {}
+      unsubscribe = null;
+    }
+    ensureDomMounted();
+    if (runtime && typeof runtime.subscribe === 'function') {
+      unsubscribe = runtime.subscribe(() => {
+        sync();
+      });
+    }
+    sync();
+    return api;
+  }
+
+  const api = {
+    mount,
+    open,
+    close,
+    toggle,
+    sync
+  };
+
+  globalThis.__QWEN_SKIN_SETTINGS_PANEL__ = api;
+})();

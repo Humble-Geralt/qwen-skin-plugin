@@ -1,0 +1,549 @@
+#!/usr/bin/env node
+/**
+ * qwen-skin-plugin · 自动化质量门禁（零依赖 Node.js ESM）
+ *
+ * 检查项：
+ *  1. extension/manifest.json 合规性（MV3、必填字段、引用文件与 PNG 图标存在性）
+ *  2. extension/ 下所有 .js/.mjs 文件通过 `node --check` 语法校验
+ *  3. skins/<dir>/skin.json 契约校验（schemaVersion:1、资产存在、零禁词、WCAG AA 对比度红线）
+ *  4. 抗升级回归扫描：确认 extension/src/ 中零脆弱 Webpack/CSS-Module Hash 类名选择器，
+ *     且 introEngine.js 已启用 crossOrigin = 'anonymous'
+ *  5. extension/skins/index.json 完整性与全部打包资产文件存在性校验
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+
+const EXT_DIR = path.join(ROOT, 'extension');
+const EXT_SRC_DIR = path.join(EXT_DIR, 'src');
+const SKINS_SRC_DIR = path.join(ROOT, 'skins');
+const EXT_SKINS_INDEX = path.join(EXT_DIR, 'skins', 'index.json');
+
+const FORBIDDEN_PATTERNS = [
+  { label: 'url(', regex: /url\s*\(/i },
+  { label: '@import', regex: /@import\b/i },
+  { label: 'javascript:', regex: /javascript\s*:/i }
+];
+
+const WCAG_RULES = [
+  { key: 'primary', label: '--ty-text-primary vs --ty-background-card', fg: '--ty-text-primary', bg: '--ty-background-card', min: 7.0 },
+  { key: 'secondary', label: '--ty-text-secondary vs --ty-background-base', fg: '--ty-text-secondary', bg: '--ty-background-base', min: 4.5 },
+  { key: 'button', label: '--ty-text-on-inverse vs --ty-theme-primary', fg: '--ty-text-on-inverse', bg: '--ty-theme-primary', min: 4.5 }
+];
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const results = [];
+
+function record(name, ok, details = []) {
+  results.push({ name, ok, details });
+  const icon = ok ? '✓' : '✗';
+  console.log(`${icon} ${name}`);
+  for (const line of details) {
+    console.log(`    ${line}`);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Utilities
+ * -------------------------------------------------------------------------- */
+function walkFiles(dir, predicate, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(full, predicate, out);
+    else if (entry.isFile() && predicate(full)) out.push(full);
+  }
+  return out;
+}
+
+function parseColor(input) {
+  if (typeof input !== 'string') return null;
+  const str = input.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(str);
+  if (hexMatch) {
+    let hex = hexMatch[1];
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    return [
+      parseInt(hex.slice(0, 2), 16),
+      parseInt(hex.slice(2, 4), 16),
+      parseInt(hex.slice(4, 6), 16),
+      hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1
+    ];
+  }
+  const rgbMatch = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(str);
+  if (rgbMatch) {
+    return [
+      Number(rgbMatch[1]),
+      Number(rgbMatch[2]),
+      Number(rgbMatch[3]),
+      rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4])
+    ];
+  }
+  return null;
+}
+
+function contrastRatio(fgStr, bgStr) {
+  const fg = parseColor(fgStr);
+  const bg = parseColor(bgStr);
+  if (!fg || !bg) return null;
+  const a = fg[3];
+  const fgRgb = a >= 0.999 ? fg.slice(0, 3) : [
+    fg[0] * a + bg[0] * (1 - a),
+    fg[1] * a + bg[1] * (1 - a),
+    fg[2] * a + bg[2] * (1 - a)
+  ];
+  const lum = ([r, g, b]) => {
+    const f = v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const l1 = lum(fgRgb);
+  const l2 = lum(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * Strip JS / CSS comments while preserving strings and line numbers.
+ */
+function stripCommentsPreserveLines(source, isCss) {
+  let out = '';
+  let i = 0;
+  const n = source.length;
+  let quote = null;
+
+  while (i < n) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < n) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || (!isCss && ch === '`')) {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      out += '  ';
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < n) {
+        out += '  ';
+        i += 2;
+      }
+      continue;
+    }
+
+    if (!isCss && ch === '/' && next === '/') {
+      while (i < n && source[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function isPngFile(filePath) {
+  if (!fs.existsSync(filePath)) return false;
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(8);
+    const bytesRead = fs.readSync(fd, buf, 0, 8, 0);
+    return bytesRead === 8 && buf.equals(PNG_MAGIC);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Check 1: extension/manifest.json
+ * -------------------------------------------------------------------------- */
+function checkManifest() {
+  const manifestPath = path.join(EXT_DIR, 'manifest.json');
+  const errors = [];
+  const info = [];
+
+  if (!fs.existsSync(manifestPath)) {
+    record('1. MV3 manifest.json 校验', false, ['缺失 extension/manifest.json']);
+    return;
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    record('1. MV3 manifest.json 校验', false, [`JSON 解析失败: ${err.message}`]);
+    return;
+  }
+
+  if (manifest.manifest_version !== 3) {
+    errors.push(`manifest_version 必须为 3，当前为 ${JSON.stringify(manifest.manifest_version)}`);
+  }
+  if (typeof manifest.name !== 'string' || !manifest.name.trim()) {
+    errors.push('缺少有效 name 字段');
+  }
+  if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    errors.push('缺少有效 version 字段');
+  }
+
+  // content_scripts
+  if (!Array.isArray(manifest.content_scripts) || manifest.content_scripts.length === 0) {
+    errors.push('缺少非空 content_scripts 配置');
+  } else {
+    for (const [idx, cs] of manifest.content_scripts.entries()) {
+      if (!Array.isArray(cs.matches) || cs.matches.length === 0) {
+        errors.push(`content_scripts[${idx}] 缺少 matches`);
+      }
+      for (const rel of [...(cs.js || []), ...(cs.css || [])]) {
+        const full = path.join(EXT_DIR, rel);
+        if (!fs.existsSync(full)) errors.push(`content_scripts[${idx}] 引用的文件不存在: ${rel}`);
+      }
+    }
+  }
+
+  // web_accessible_resources
+  if (!Array.isArray(manifest.web_accessible_resources) || manifest.web_accessible_resources.length === 0) {
+    errors.push('缺少 web_accessible_resources 配置');
+  } else {
+    const allRes = manifest.web_accessible_resources.flatMap(r => Array.isArray(r.resources) ? r.resources : []);
+    const coversSkins = allRes.some(p => p.includes('skins/'));
+    if (!coversSkins) {
+      errors.push('web_accessible_resources 未暴露 skins/* 资产，页面 Canvas 采样与背景加载将失败');
+    }
+  }
+
+  // icons
+  if (!manifest.icons || typeof manifest.icons !== 'object') {
+    errors.push('缺少 icons 配置');
+  } else {
+    for (const size of ['16', '48', '128']) {
+      const rel = manifest.icons[size];
+      if (!rel) {
+        errors.push(`icons 缺少 ${size} 尺寸`);
+      } else {
+        const full = path.join(EXT_DIR, rel);
+        if (!fs.existsSync(full)) errors.push(`图标文件不存在: ${rel}`);
+        else if (!isPngFile(full)) errors.push(`图标文件不是有效 PNG: ${rel}`);
+      }
+    }
+  }
+
+  // optional background & action popup existence
+  if (manifest.background?.service_worker) {
+    const sw = path.join(EXT_DIR, manifest.background.service_worker);
+    if (!fs.existsSync(sw)) errors.push(`background.service_worker 文件不存在: ${manifest.background.service_worker}`);
+  }
+  if (manifest.action?.default_popup) {
+    const popup = path.join(EXT_DIR, manifest.action.default_popup);
+    if (!fs.existsSync(popup)) errors.push(`action.default_popup 文件不存在: ${manifest.action.default_popup}`);
+  }
+
+  if (errors.length === 0) {
+    info.push(`${manifest.name} v${manifest.version} (MV3) — content_scripts / web_accessible_resources / icons 全部通过`);
+  }
+  record('1. MV3 manifest.json 校验', errors.length === 0, errors.length ? errors : info);
+}
+
+/* --------------------------------------------------------------------------
+ * Check 2: Syntax validation of all JS files in extension/
+ * -------------------------------------------------------------------------- */
+function checkJsSyntax() {
+  const jsFiles = walkFiles(EXT_DIR, p => p.endsWith('.js') || p.endsWith('.mjs')).sort();
+  if (jsFiles.length === 0) {
+    record('2. extension/ JS 语法校验', false, ['未在 extension/ 下找到任何 JS 文件']);
+    return;
+  }
+
+  const errors = [];
+  for (const file of jsFiles) {
+    try {
+      execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+    } catch (err) {
+      const rel = path.relative(ROOT, file);
+      const stderr = err.stderr ? String(err.stderr).trim().split('\n')[0] : err.message;
+      errors.push(`${rel}: ${stderr}`);
+    }
+  }
+
+  record(
+    '2. extension/ JS 语法校验',
+    errors.length === 0,
+    errors.length ? errors : [`全部 ${jsFiles.length} 个 JS 文件通过 node --check`]
+  );
+}
+
+/* --------------------------------------------------------------------------
+ * Check 3: All skins/<dir>/skin.json contract, security & WCAG AA validation
+ * -------------------------------------------------------------------------- */
+function checkSourceSkins() {
+  const errors = [];
+  const details = [];
+  const discoveredIds = [];
+
+  if (!fs.existsSync(SKINS_SRC_DIR)) {
+    record('3. skins/*/skin.json 契约与 WCAG AA 校验', false, ['缺失 skins/ 目录']);
+    return discoveredIds;
+  }
+
+  const dirs = fs.readdirSync(SKINS_SRC_DIR, { withFileTypes: true })
+    .filter(d => d.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  let skinCount = 0;
+  for (const dir of dirs) {
+    const skinDir = path.join(SKINS_SRC_DIR, dir.name);
+    const jsonPath = path.join(skinDir, 'skin.json');
+    if (!fs.existsSync(jsonPath)) continue;
+    skinCount += 1;
+
+    const relLabel = `skins/${dir.name}/skin.json`;
+    const raw = fs.readFileSync(jsonPath, 'utf8');
+
+    for (const { label, regex } of FORBIDDEN_PATTERNS) {
+      if (regex.test(raw)) {
+        errors.push(`${relLabel}: 包含禁止关键字 "${label}"`);
+      }
+    }
+
+    let skin;
+    try {
+      skin = JSON.parse(raw);
+    } catch (err) {
+      errors.push(`${relLabel}: JSON 解析失败 (${err.message})`);
+      continue;
+    }
+
+    if (skin.schemaVersion !== 1) {
+      errors.push(`${relLabel}: schemaVersion 必须为 1`);
+    }
+    if (typeof skin.id !== 'string' || !skin.id.trim()) {
+      errors.push(`${relLabel}: 缺少有效 id`);
+    } else {
+      discoveredIds.push(skin.id);
+    }
+
+    for (const field of ['name', 'subtitle', 'badge', 'description']) {
+      if (typeof skin[field] !== 'string' || !skin[field].trim()) {
+        errors.push(`${relLabel}: 缺少字段 ${field}`);
+      }
+    }
+    if (!['dark', 'light'].includes(skin.baseGround)) {
+      errors.push(`${relLabel}: baseGround 必须为 dark 或 light`);
+    }
+
+    // Assets existence
+    if (!skin.assets || typeof skin.assets !== 'object') {
+      errors.push(`${relLabel}: 缺少 assets`);
+    } else {
+      for (const [k, relAsset] of Object.entries(skin.assets)) {
+        const resolved = path.resolve(skinDir, relAsset);
+        if (!resolved.startsWith(skinDir + path.sep)) {
+          errors.push(`${relLabel}: assets.${k} 越界路径 (${relAsset})`);
+        } else if (!fs.existsSync(resolved) || fs.statSync(resolved).size === 0) {
+          errors.push(`${relLabel}: assets.${k} 缺失或为空 (${relAsset})`);
+        } else if (k === 'introPortrait' && fs.statSync(resolved).size > 1.2 * 1024 * 1024) {
+          errors.push(`${relLabel}: introPortrait 超过 1.2MB 上限 (${(fs.statSync(resolved).size / 1024 / 1024).toFixed(2)} MB)`);
+        }
+      }
+    }
+
+    // WCAG AA contrast
+    const scoreParts = [];
+    if (!skin.tokens || typeof skin.tokens !== 'object') {
+      errors.push(`${relLabel}: 缺少 tokens`);
+    } else {
+      for (const rule of WCAG_RULES) {
+        const ratio = contrastRatio(skin.tokens[rule.fg], skin.tokens[rule.bg]);
+        if (ratio === null) {
+          errors.push(`${relLabel}: 无法计算对比度 ${rule.label}`);
+        } else if (ratio < rule.min) {
+          errors.push(`${relLabel}: ${rule.label} 对比度 ${ratio.toFixed(2)}:1 低于门槛 ${rule.min}:1`);
+        } else {
+          scoreParts.push(`${rule.key}=${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+
+    details.push(`${dir.name} (${skin.id}): schemaVersion=1, 零禁词, WCAG(${scoreParts.join(', ')})`);
+  }
+
+  if (skinCount === 0) {
+    errors.push('skins/ 下未找到任何包含 skin.json 的皮肤包');
+  }
+
+  record('3. skins/*/skin.json 契约与 WCAG AA 校验', errors.length === 0, errors.length ? errors : details);
+  return discoveredIds;
+}
+
+/* --------------------------------------------------------------------------
+ * Check 4: Anti-upgrade regression check (zero fragile webpack hash selectors)
+ * -------------------------------------------------------------------------- */
+function checkAntiUpgradeRegression() {
+  const files = walkFiles(EXT_SRC_DIR, p => p.endsWith('.js') || p.endsWith('.css')).sort();
+  const violations = [];
+  const OWN_PREFIXES = new Set(['qw', 'qwen', 'intro', 'ambient', 'skin', 'is', 'has', 'webkit', 'moz', 'ms']);
+
+  // Matches potential CSS class selector `.word-Hash123` not preceded by JS identifier/property char
+  const hashClassRegex = /(?<![a-zA-Z0-9_$)\]])\.([a-zA-Z][a-zA-Z0-9]*)-([A-Za-z0-9_]{5,})\b/g;
+  const cssModuleDoubleUnder = /(?<![a-zA-Z0-9_$)\]])\.([a-zA-Z][a-zA-Z0-9]*)__([A-Za-z0-9_-]{5,})\b/g;
+  const scopedHashRegex = /(?<![a-zA-Z0-9_$)\]])\.(?:css|sc|emotion)-[a-zA-Z0-9]{5,}\b|\[data-v-[a-f0-9]{6,}\]/g;
+
+  for (const file of files) {
+    const isCss = file.endsWith('.css');
+    const raw = fs.readFileSync(file, 'utf8');
+    const stripped = stripCommentsPreserveLines(raw, isCss);
+    const lines = stripped.split('\n');
+    const rel = path.relative(ROOT, file);
+
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1;
+
+      for (const match of line.matchAll(hashClassRegex)) {
+        const [fullMatch, prefix, suffix] = match;
+        if (OWN_PREFIXES.has(prefix.toLowerCase())) continue;
+        // Flag only when suffix looks like a generated hash (contains uppercase, digit, or underscore)
+        if (/[A-Z0-9_]/.test(suffix)) {
+          violations.push(`${rel}:${lineNo} 命中疑似 Webpack Hash 选择器: "${fullMatch}"`);
+        }
+      }
+
+      for (const match of line.matchAll(cssModuleDoubleUnder)) {
+        const [fullMatch, prefix, suffix] = match;
+        if (OWN_PREFIXES.has(prefix.toLowerCase())) continue;
+        if (/[A-Z0-9]/.test(suffix)) {
+          violations.push(`${rel}:${lineNo} 命中疑似 CSS Module Hash 选择器: "${fullMatch}"`);
+        }
+      }
+
+      for (const match of line.matchAll(scopedHashRegex)) {
+        violations.push(`${rel}:${lineNo} 命中疑似框架构建 Hash 选择器: "${match[0]}"`);
+      }
+    });
+  }
+
+  // Also verify Rule 5 on extension/src/engines/introEngine.js
+  const introEnginePath = path.join(EXT_SRC_DIR, 'engines', 'introEngine.js');
+  if (fs.existsSync(introEnginePath)) {
+    const introCode = fs.readFileSync(introEnginePath, 'utf8');
+    if (!/\.crossOrigin\s*=\s*['"]anonymous['"]/.test(introCode)) {
+      violations.push('extension/src/engines/introEngine.js 缺少 im.crossOrigin = "anonymous"（违背契约第 5.5 条）');
+    }
+  }
+
+  record(
+    '4. 抗升级回归扫描（零 Webpack Hash 选择器 + CORS 安全）',
+    violations.length === 0,
+    violations.length
+      ? violations
+      : [`已扫描 extension/src/ 下 ${files.length} 个源码文件，零脆弱 Hash 选择器，Canvas CORS 合规`]
+  );
+}
+
+/* --------------------------------------------------------------------------
+ * Check 5: extension/skins/index.json & bundled assets existence
+ * -------------------------------------------------------------------------- */
+function checkBundledSkinsIndex(sourceSkinIds) {
+  const errors = [];
+  const details = [];
+
+  if (!fs.existsSync(EXT_SKINS_INDEX)) {
+    record('5. extension/skins/index.json 与打包资产校验', false, ['缺失 extension/skins/index.json，请先运行 node scripts/build-extension.mjs']);
+    return;
+  }
+
+  let index;
+  try {
+    index = JSON.parse(fs.readFileSync(EXT_SKINS_INDEX, 'utf8'));
+  } catch (err) {
+    record('5. extension/skins/index.json 与打包资产校验', false, [`JSON 解析失败: ${err.message}`]);
+    return;
+  }
+
+  if (index.version !== 1) errors.push(`index.json version 必须为 1`);
+  if (!Array.isArray(index.skins) || index.skins.length === 0) {
+    errors.push('index.json skins 必须为非空数组');
+  } else {
+    const bundledIds = new Set(index.skins.map(s => s.id));
+    if (!bundledIds.has(index.defaultSkinId)) {
+      errors.push(`defaultSkinId "${index.defaultSkinId}" 不在 skins 列表中`);
+    }
+    for (const srcId of sourceSkinIds) {
+      if (!bundledIds.has(srcId)) {
+        errors.push(`源皮肤 "${srcId}" 尚未打包进 extension/skins/index.json，请重新运行构建脚本`);
+      }
+    }
+
+    let totalAssets = 0;
+    for (const skin of index.skins) {
+      if (!skin.assets || typeof skin.assets !== 'object') {
+        errors.push(`index.json 中皮肤 "${skin.id}" 缺少 assets`);
+        continue;
+      }
+      for (const [k, relPath] of Object.entries(skin.assets)) {
+        totalAssets += 1;
+        if (!relPath.startsWith('skins/')) {
+          errors.push(`index.json 中皮肤 "${skin.id}".assets.${k} 路径必须以 "skins/" 开头，实际为 "${relPath}"`);
+          continue;
+        }
+        const full = path.join(EXT_DIR, relPath);
+        if (!fs.existsSync(full) || fs.statSync(full).size === 0) {
+          errors.push(`index.json 引用的打包资产不存在或为空: ${relPath}`);
+        }
+      }
+    }
+    details.push(`共 ${index.skins.length} 套皮肤（默认: ${index.defaultSkinId}），全部 ${totalAssets} 个打包资产存在且非空`);
+  }
+
+  record('5. extension/skins/index.json 与打包资产校验', errors.length === 0, errors.length ? errors : details);
+}
+
+/* --------------------------------------------------------------------------
+ * Run all checks
+ * -------------------------------------------------------------------------- */
+console.log('\n╔══════════════════════════════════════════════════════════════╗');
+console.log('║        qwen-skin-plugin · Quality Gate Verification         ║');
+console.log('╚══════════════════════════════════════════════════════════════╝\n');
+
+checkManifest();
+checkJsSyntax();
+const sourceIds = checkSourceSkins();
+checkAntiUpgradeRegression();
+checkBundledSkinsIndex(sourceIds);
+
+const passed = results.filter(r => r.ok).length;
+const failed = results.length - passed;
+
+console.log('\n────────────────────────────────────────────────────────────────');
+console.log(`质检结果: ${passed}/${results.length} 通过` + (failed ? `，${failed} 项失败` : '（全部通过 ✓）'));
+console.log('────────────────────────────────────────────────────────────────\n');
+
+process.exit(failed === 0 ? 0 : 1);
