@@ -47,3 +47,12 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 - **`⌘⇧K`**（Windows / Linux：**`Ctrl+Shift+K`**）：打开或关闭「外观与皮肤」独立设置中心（也可从左下角悬浮按钮进入），自由切换 **6 套官方皮肤**（青花星穹、云间茶会、赛博霓虹、落樱书阁、墨韵宣纸、暖金夜读），或在「自定义与外部皮肤包（DIY）」区一键复制 AI 制作提示词、拖入/导入 `.qwskin.zip` / `skin.json` 皮肤包；
 - **`⌘⇧0`**（Windows / Linux：**`Ctrl+Shift+0`**）：紧急熔断，一键关闭皮肤瞬间恢复原版千问；
 - **`Esc`**：跳过正在播放的全屏代码绘人开场动画。
+
+## Step 5：一键彻底卸载（当用户说「帮我卸载千问皮肤 / 彻底删掉皮肤」）
+本插件不改动千问本体，卸载时**不需要杀掉千问进程**，直接运行对应系统的一键卸载器即可实时卸除当前页面皮肤、停止后台 CDP 守护并清空 `~/.qianwen-skins/` 目录（含克隆仓库与本地缓存）：
+- **macOS**：`bash ~/.qianwen-skins/uninstall-qianwen-skin.command`
+- **Windows PowerShell**：`cmd /c "$HOME\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause`
+- **Windows CMD**：`cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause`
+- **Linux**：`bash ~/.qianwen-skins/uninstall-qianwen-skin.sh`
+- 若一键卸载器已被手动删除，也可在仓库目录运行 `node scripts/install.mjs --uninstall --purge-repo --json`（或 `scripts/install.py --uninstall --purge-repo` / Windows `scripts/install.ps1 -Uninstall -PurgeRepo`）。
+- 卸载完成后告知用户：千问桌面端已实时还原为 100% 原版；若曾在 Chrome / Edge 网页版加载过扩展，前往 `chrome://extensions` 点击「移除」即可。

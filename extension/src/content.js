@@ -517,6 +517,76 @@
       showToast('已一键回退原版千问（按 ⌘⇧K 可随时重新开启皮肤）');
     },
 
+    async teardownFromPage(options = {}) {
+      const purgeData = !!options.purgeData;
+      closeSettings();
+      if (BACKDROP) {
+        if (typeof BACKDROP.stopIntro === 'function') BACKDROP.stopIntro();
+        if (typeof BACKDROP.disable === 'function') BACKDROP.disable();
+      }
+      if (TOKEN_ENGINE && typeof TOKEN_ENGINE.clear === 'function') {
+        TOKEN_ENGINE.clear();
+      }
+      const hook = root.__QWEN_SKIN_SETTINGS_HOOK__;
+      if (hook && typeof hook.destroy === 'function') {
+        try { hook.destroy(); } catch (_) {}
+      }
+
+      if (purgeData) {
+        if (CUSTOM_STORE && typeof CUSTOM_STORE.purgeAllCustomSkins === 'function') {
+          const res = await CUSTOM_STORE.purgeAllCustomSkins().catch(() => null);
+          if (
+            res &&
+            Array.isArray(res.revokedUrls) &&
+            res.revokedUrls.length &&
+            root.IntroEngine &&
+            typeof root.IntroEngine.evictUrls === 'function'
+          ) {
+            root.IntroEngine.evictUrls(res.revokedUrls);
+          }
+        }
+        customSkins = [];
+        rebuildCatalog();
+        try {
+          if (typeof localStorage !== 'undefined') {
+            for (const k of [
+              'qw-skin-settings-v1',
+              'qw-skin-custom-meta-v1',
+              'qw-skin-intro-daily-v1',
+              'qw-skin-entry-top-v1'
+            ]) {
+              localStorage.removeItem(k);
+            }
+          }
+        } catch (_) {}
+        try {
+          if (typeof chrome !== 'undefined' && chrome && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.remove('qwSkinSettingsV1');
+          }
+        } catch (_) {}
+      }
+
+      if (typeof document !== 'undefined') {
+        for (const id of [
+          'qw-skin-runtime-style',
+          'qw-skin-backdrop-host',
+          'qw-skin-entry-host',
+          'qw-skin-settings-host',
+          'qw-skin-intro-host'
+        ]) {
+          try {
+            const el = document.getElementById(id);
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          } catch (_) {}
+        }
+      }
+
+      if (options.showNotice) {
+        showToast('已卸除当前页皮肤并清空本地缓存（如需彻底删除文件请运行一键卸载脚本）');
+      }
+      return { ok: true, purged: purgeData };
+    },
+
     subscribe(listener) {
       if (typeof listener !== 'function') return function noop() {};
       listeners.add(listener);

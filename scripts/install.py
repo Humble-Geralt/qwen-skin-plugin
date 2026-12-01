@@ -158,10 +158,11 @@ def stop_daemon_pid(pid_file: Path) -> None:
         pass
 
 
-def write_launcher(target: Path, daemon_path: Path, cdp_port: int, node_bin: str) -> tuple[str, str, str]:
+def write_launcher(target: Path, daemon_path: Path, cdp_port: int, node_bin: str) -> tuple[str, str, str, str, str]:
     base = target.parent
     base.mkdir(parents=True, exist_ok=True)
     log_file = base / "cdp-daemon.log"
+    ext_name = target.name
     node_cmd = "node" if shutil.which("node") else (f'"{node_bin}"' if node_bin else "node")
     status_cmd = f'{node_cmd} "{daemon_path}" --status --port={cdp_port}'
 
@@ -198,11 +199,39 @@ exit 1
             encoding="utf-8",
         )
         lp.chmod(lp.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        return str(lp), f'bash "{lp}"', status_cmd
+        up = base / "uninstall-qianwen-skin.command"
+        up.write_text(
+            f'''#!/usr/bin/env bash
+set -euo pipefail
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+DAEMON_JS="$BASE_DIR/cdp-daemon.mjs"
+CDP_PORT="${{QW_SKIN_CDP_PORT:-{cdp_port}}}"
+NODE_BIN="$(command -v node || true)"
+for cand in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/Library/Application Support/Qianwen/qwen-agent/resources/bins/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
+  "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
+fi
+rm -rf "$BASE_DIR/{ext_name}"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" \\
+      "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh"
+if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
+echo "✓ 已彻底卸载千问大小姐皮肤插件（千问本体零改动，已恢复原版千问）。"
+rm -f "$BASE_DIR/uninstall-qianwen-skin.command"
+rmdir "$BASE_DIR" 2>/dev/null || true
+''',
+            encoding="utf-8",
+        )
+        up.chmod(up.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return str(lp), f'bash "{lp}"', str(up), f'bash "{up}"', status_cmd
 
     if SYSTEM == "windows":
         lp = base / "launch-qianwen-skin.bat"
-        ext_name = target.name
         lines = [
             "@echo off",
             "setlocal",
@@ -237,7 +266,31 @@ exit 1
             "exit /b 1",
         ]
         lp.write_bytes(("\r\n".join(lines) + "\r\n").encode("ascii", errors="replace"))
-        return str(lp), f'cmd /c "{lp}" --no-pause', status_cmd
+        up = base / "uninstall-qianwen-skin.bat"
+        ulines = [
+            "@echo off",
+            "setlocal",
+            'set "BASE_DIR=%~dp0"',
+            'if "%BASE_DIR:~-1%"=="\\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+            'set "DAEMON_JS=%BASE_DIR%\\cdp-daemon.mjs"',
+            f'if "%QW_SKIN_CDP_PORT%"=="" set "QW_SKIN_CDP_PORT={cdp_port}"',
+            'set "NODE_BIN="',
+            'for /f "delims=" %%i in (\'where node 2^>nul\') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+            'if not defined NODE_BIN if exist "%ProgramFiles%\\nodejs\\node.exe" set "NODE_BIN=%ProgramFiles%\\nodejs\\node.exe"',
+            'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+            'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+            'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+            'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
+            f'if exist "%BASE_DIR%\\{ext_name}" rmdir /S /Q "%BASE_DIR%\\{ext_name}"',
+            'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
+            'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+            'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
+            'if /I not "%~1"=="--no-pause" pause',
+            'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
+            "exit /b 0",
+        ]
+        up.write_bytes(("\r\n".join(ulines) + "\r\n").encode("ascii", errors="replace"))
+        return str(lp), f'cmd /c "{lp}" --no-pause', str(up), f'cmd /c "{up}" --no-pause', status_cmd
 
     lp = base / "launch-qianwen-skin.sh"
     lp.write_text(
@@ -274,7 +327,35 @@ exit 1
         encoding="utf-8",
     )
     lp.chmod(lp.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return str(lp), f'bash "{lp}"', status_cmd
+    up = base / "uninstall-qianwen-skin.sh"
+    up.write_text(
+        f'''#!/usr/bin/env bash
+set -euo pipefail
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+DAEMON_JS="$BASE_DIR/cdp-daemon.mjs"
+CDP_PORT="${{QW_SKIN_CDP_PORT:-{cdp_port}}}"
+NODE_BIN="$(command -v node || true)"
+for cand in /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
+  "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
+fi
+rm -rf "$BASE_DIR/{ext_name}"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/launch-qianwen-skin.sh"
+if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
+echo "✓ 已彻底卸载千问大小姐皮肤插件。"
+rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
+rmdir "$BASE_DIR" 2>/dev/null || true
+''',
+        encoding="utf-8",
+    )
+    up.chmod(up.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return str(lp), f'bash "{lp}"', str(up), f'bash "{up}"', status_cmd
 
 
 def main() -> None:
@@ -288,11 +369,24 @@ def main() -> None:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--no-clipboard", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--purge-repo", action="store_true")
     args = parser.parse_args()
 
     target = Path(args.target).expanduser().resolve()
     base = target.parent
     if args.uninstall:
+        node_bin = find_node_bin()
+        daemon_for_teardown = (base / "cdp-daemon.mjs") if (base / "cdp-daemon.mjs").exists() else SOURCE_DAEMON
+        if node_bin and daemon_for_teardown.exists():
+            try:
+                subprocess.run(
+                    [node_bin, str(daemon_for_teardown), "--teardown", "--purge-data", f"--port={args.port}", "--json"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=8,
+                )
+            except Exception:
+                pass
         stop_daemon_pid(base / "cdp-daemon.pid")
         if base != DEFAULT_BASE:
             stop_daemon_pid(DEFAULT_BASE / "cdp-daemon.pid")
@@ -306,14 +400,19 @@ def main() -> None:
             "launch-qianwen-skin.command",
             "launch-qianwen-skin.bat",
             "launch-qianwen-skin.sh",
+            "uninstall-qianwen-skin.command",
+            "uninstall-qianwen-skin.bat",
+            "uninstall-qianwen-skin.sh",
             "启动千问-大小姐皮肤.command",
             "启动千问-大小姐皮肤.bat",
         ):
             p = base / fname
             if p.exists():
                 p.unlink()
-        out = {"ok": True, "action": "uninstall", "removed": str(target)}
-        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else f"✓ 已卸载: {base}")
+        if args.purge_repo and (base / "repo" / "SKILL.md").exists():
+            shutil.rmtree(base / "repo")
+        out = {"ok": True, "action": "uninstall", "removed": str(target), "purgedRepo": bool(args.purge_repo)}
+        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else f"✓ 已实时卸除页面皮肤并彻底卸载: {base}")
         return
 
     manifest = SOURCE_EXT_DIR / "manifest.json"
@@ -332,9 +431,9 @@ def main() -> None:
 
     qianwen = detect_qianwen()
     node_bin = find_node_bin()
-    launcher_path = relaunch_cmd = status_cmd = None
+    launcher_path = relaunch_cmd = uninstaller_path = uninstall_cmd = status_cmd = None
     if not args.no_launcher:
-        launcher_path, relaunch_cmd, status_cmd = write_launcher(target, daemon_dst, args.port, node_bin)
+        launcher_path, relaunch_cmd, uninstaller_path, uninstall_cmd, status_cmd = write_launcher(target, daemon_dst, args.port, node_bin)
     copied = False if args.no_clipboard else copy_clipboard(str(target))
 
     if args.launch and node_bin:
@@ -368,6 +467,8 @@ def main() -> None:
         "qianwen": qianwen,
         "launcherPath": launcher_path,
         "relaunchCommand": relaunch_cmd,
+        "uninstallerPath": uninstaller_path,
+        "uninstallCommand": uninstall_cmd,
         "statusCommand": status_cmd,
         "warnings": warnings,
     }

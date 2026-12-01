@@ -71,6 +71,7 @@ function parseArgs(argv) {
     binPath: process.env.QW_SKIN_QIANWEN_BIN || '',
     noRestart: false,
     daemonize: false,
+    purgeData: false,
     json: false
   };
   for (const arg of argv) {
@@ -78,8 +79,10 @@ function parseArgs(argv) {
     else if (arg === '--attach') opts.mode = 'attach';
     else if (arg === '--once') opts.mode = 'once';
     else if (arg === '--status') opts.mode = 'status';
+    else if (arg === '--teardown' || arg === '--uninstall') opts.mode = 'teardown';
     else if (arg === '--no-restart') opts.noRestart = true;
     else if (arg === '--daemonize') opts.daemonize = true;
+    else if (arg === '--purge-data') opts.purgeData = true;
     else if (arg === '--json') opts.json = true;
     else if (arg.startsWith('--port=')) opts.cdpPort = Number(arg.slice(7)) || opts.cdpPort;
     else if (arg.startsWith('--asset-port=')) opts.assetPort = Number(arg.slice(13)) || opts.assetPort;
@@ -951,6 +954,115 @@ async function runStatus(opts) {
   process.exit(result.ok ? 0 : 1);
 }
 
+async function runTeardown(opts) {
+  const result = {
+    ok: true,
+    action: 'teardown',
+    cdpPort: opts.cdpPort,
+    purgeData: !!opts.purgeData,
+    stoppedDaemon: false,
+    cleanedPages: 0
+  };
+
+  // 1) Immediately tear down injected runtime, Shadow DOM hosts & optional local data in live Qianwen pages
+  try {
+    const targets = await httpGetJson(`http://127.0.0.1:${opts.cdpPort}/json/list`, 2000);
+    const candidates = Array.isArray(targets) ? targets.filter(isCandidateTarget) : [];
+    const teardownExpr = `(async () => {
+      const purge = ${opts.purgeData ? 'true' : 'false'};
+      try {
+        const rt = globalThis.__QWEN_SKIN_RUNTIME__;
+        if (rt && typeof rt.teardownFromPage === 'function') {
+          await rt.teardownFromPage({ purgeData: purge, showNotice: false });
+        } else {
+          if (globalThis.__QWEN_SKIN_TOKEN_ENGINE__ && globalThis.__QWEN_SKIN_TOKEN_ENGINE__.clear) {
+            globalThis.__QWEN_SKIN_TOKEN_ENGINE__.clear();
+          }
+          if (globalThis.__QWEN_SKIN_BACKDROP__ && globalThis.__QWEN_SKIN_BACKDROP__.disable) {
+            globalThis.__QWEN_SKIN_BACKDROP__.disable();
+          }
+          if (globalThis.__QWEN_SKIN_SETTINGS_HOOK__ && globalThis.__QWEN_SKIN_SETTINGS_HOOK__.destroy) {
+            globalThis.__QWEN_SKIN_SETTINGS_HOOK__.destroy();
+          }
+        }
+      } catch (_) {}
+      for (const id of [
+        'qw-skin-runtime-style',
+        'qw-skin-backdrop-host',
+        'qw-skin-entry-host',
+        'qw-skin-settings-host',
+        'qw-skin-intro-host',
+        'qw-skin-toast-host'
+      ]) {
+        try {
+          const el = document.getElementById(id);
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        } catch (_) {}
+      }
+      if (purge) {
+        try {
+          for (const k of ['qw-skin-settings-v1', 'qw-skin-custom-meta-v1', 'qw-skin-intro-daily-v1', 'qw-skin-entry-top-v1']) {
+            localStorage.removeItem(k);
+          }
+        } catch (_) {}
+        try {
+          if (typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.deleteDatabase === 'function') {
+            indexedDB.deleteDatabase('qwSkinPackDB');
+          }
+        } catch (_) {}
+      }
+      try { delete globalThis.__QWEN_SKIN_RUNTIME__; } catch (_) { globalThis.__QWEN_SKIN_RUNTIME__ = undefined; }
+      try { globalThis.__QWEN_SKIN_CDP_PENDING__ = false; } catch (_) {}
+      return true;
+    })()`;
+
+    for (const t of candidates) {
+      let client = null;
+      try {
+        client = await openCdpClient(t.webSocketDebuggerUrl);
+        await client.send('Runtime.evaluate', {
+          expression: teardownExpr,
+          awaitPromise: true,
+          returnByValue: true
+        }, 4000);
+        result.cleanedPages++;
+      } catch (_) {
+        // Ignore transient targets
+      } finally {
+        if (client) {
+          try { client.close(); } catch (_) {}
+        }
+      }
+    }
+  } catch (_) {
+    // CDP not reachable (Qianwen not running or not in CDP mode) — safe to proceed
+  }
+
+  // 2) Stop running background daemon cleanly (closes persistent CDP sessions so reloads stay 100% native)
+  if (fs.existsSync(PID_FILE)) {
+    try {
+      const oldPid = Number(fs.readFileSync(PID_FILE, 'utf8').trim());
+      if (oldPid && oldPid !== process.pid && isPidOwnedByDaemon(oldPid)) {
+        try {
+          process.kill(oldPid, 'SIGTERM');
+          result.stoppedDaemon = true;
+        } catch (_) {}
+      }
+      fs.rmSync(PID_FILE, { force: true });
+    } catch (_) {}
+  }
+  try { fs.rmSync(STATE_FILE, { force: true }); } catch (_) {}
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  } else {
+    console.log(
+      `✓ 已实时卸除千问页面皮肤（清理 ${result.cleanedPages} 个活跃页面，后台守护${result.stoppedDaemon ? '已停止' : '未运行'}）`
+    );
+  }
+  process.exit(0);
+}
+
 async function runResident(opts) {
   const { server, port: assetPort } = await startAssetServer(opts.extDir, opts.assetPort);
   const assetBaseUrl = `http://127.0.0.1:${assetPort}/`;
@@ -1262,7 +1374,7 @@ const isDirectRun =
 if (isDirectRun) {
   const rawArgv = process.argv.slice(2);
   const opts = parseArgs(rawArgv);
-  if (opts.daemonize && opts.mode !== 'status') {
+  if (opts.daemonize && opts.mode !== 'status' && opts.mode !== 'teardown') {
     const pid = spawnDetachedSelf(rawArgv);
     if (opts.json) {
       process.stdout.write(JSON.stringify({ ok: true, daemonized: true, pid }) + '\n');
@@ -1271,6 +1383,11 @@ if (isDirectRun) {
   }
   if (opts.mode === 'status') {
     runStatus(opts);
+  } else if (opts.mode === 'teardown') {
+    runTeardown(opts).catch(err => {
+      console.error('✗ 卸除皮肤失败:', err && err.message ? err.message : err);
+      process.exit(1);
+    });
   } else {
     runResident(opts).catch(err => {
       releasePidFile();

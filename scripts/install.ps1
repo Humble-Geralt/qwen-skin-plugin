@@ -8,6 +8,7 @@ param(
   [switch]$NoLauncher,
   [switch]$SkipBuild,
   [switch]$Uninstall,
+  [switch]$PurgeRepo,
   [switch]$Json
 )
 
@@ -33,19 +34,39 @@ function Stop-DaemonFromPidFile([string]$PidPath) {
 }
 
 if ($Uninstall) {
+  $NodeCmdU = Get-Command node -ErrorAction SilentlyContinue
+  $NodeBinU = if ($NodeCmdU -and $NodeCmdU.Source) { $NodeCmdU.Source } else { $null }
+  if (-not $NodeBinU) {
+    foreach ($nc in @(
+      "$env:ProgramFiles\nodejs\node.exe",
+      "$env:LOCALAPPDATA\Qianwen\qwen-agent\resources\bins\node.exe",
+      "$env:APPDATA\Qianwen\qwen-agent\resources\bins\node.exe"
+    )) {
+      if ($nc -and (Test-Path $nc)) { $NodeBinU = $nc; break }
+    }
+  }
+  $DaemonForTeardown = if (Test-Path (Join-Path $BaseDir "cdp-daemon.mjs")) { Join-Path $BaseDir "cdp-daemon.mjs" } else { $SourceDaemon }
+  if ($NodeBinU -and (Test-Path $DaemonForTeardown)) {
+    try {
+      & $NodeBinU $DaemonForTeardown --teardown --purge-data --port=$CdpPort --json 2>$null | Out-Null
+    } catch {}
+  }
   Stop-DaemonFromPidFile (Join-Path $BaseDir "cdp-daemon.pid")
   if ($BaseDir -ne $DefaultBaseDir) {
     Stop-DaemonFromPidFile (Join-Path $DefaultBaseDir "cdp-daemon.pid")
   }
   if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
-  foreach ($f in @("cdp-daemon.mjs", "cdp-daemon.pid", "cdp-daemon.log", "daemon-state.json", "launch-qianwen-skin.bat")) {
+  foreach ($f in @("cdp-daemon.mjs", "cdp-daemon.pid", "cdp-daemon.log", "daemon-state.json", "launch-qianwen-skin.bat", "uninstall-qianwen-skin.bat")) {
     $p = Join-Path $BaseDir $f
     if (Test-Path $p) { Remove-Item -Force $p }
   }
+  if ($PurgeRepo -and (Test-Path (Join-Path $BaseDir "repo\SKILL.md"))) {
+    Remove-Item -Recurse -Force (Join-Path $BaseDir "repo")
+  }
   if ($Json) {
-    @{ ok = $true; action = "uninstall"; removed = $TargetDir } | ConvertTo-Json -Depth 3
+    @{ ok = $true; action = "uninstall"; removed = $TargetDir; purgedRepo = [bool]$PurgeRepo } | ConvertTo-Json -Depth 3
   } else {
-    Write-Host "✓ 已卸载千问皮肤扩展与守护进程: $BaseDir" -ForegroundColor Green
+    Write-Host "✓ 已实时卸除千问页面皮肤并彻底卸载插件: $BaseDir" -ForegroundColor Green
   }
   exit 0
 }
@@ -102,6 +123,8 @@ if ($NodeCmd -and $NodeCmd.Source) {
 
 $BatPath = $null
 $RelaunchCmd = $null
+$UninstBatPath = $null
+$UninstallCmd = $null
 $StatusCmd = if ($NodeCmd) { "node `"$DaemonDst`" --status --port=$CdpPort" } elseif ($NodeBin) { "`"$NodeBin`" `"$DaemonDst`" --status --port=$CdpPort" } else { "node `"$DaemonDst`" --status --port=$CdpPort" }
 
 if (-not $NoLauncher) {
@@ -144,6 +167,33 @@ if (-not $NoLauncher) {
   $BatText = ($BatLines -join "`r`n") + "`r`n"
   [System.IO.File]::WriteAllText($BatPath, $BatText, [System.Text.ASCIIEncoding]::new())
   $RelaunchCmd = "cmd /c `"$BatPath`" --no-pause"
+
+  $UninstBatPath = Join-Path $BaseDir "uninstall-qianwen-skin.bat"
+  $UninstLines = @(
+    '@echo off',
+    'setlocal',
+    'set "BASE_DIR=%~dp0"',
+    'if "%BASE_DIR:~-1%"=="\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+    'set "DAEMON_JS=%BASE_DIR%\cdp-daemon.mjs"',
+    "if `"%QW_SKIN_CDP_PORT%`"==`"`" set `"QW_SKIN_CDP_PORT=$CdpPort`"",
+    'set "NODE_BIN="',
+    'for /f "delims=" %%i in (''where node 2^>nul'') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+    'if not defined NODE_BIN if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_BIN=%ProgramFiles%\nodejs\node.exe"',
+    'if not defined NODE_BIN if exist "%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
+    'if not defined NODE_BIN if exist "%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
+    'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+    'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
+    "if exist `"%BASE_DIR%\$ExtFolderName`" rmdir /S /Q `"%BASE_DIR%\$ExtFolderName`"",
+    'if exist "%BASE_DIR%\repo\SKILL.md" rmdir /S /Q "%BASE_DIR%\repo"',
+    'del /F /Q "%BASE_DIR%\cdp-daemon.mjs" "%BASE_DIR%\cdp-daemon.pid" "%BASE_DIR%\cdp-daemon.log" "%BASE_DIR%\daemon-state.json" "%BASE_DIR%\launch-qianwen-skin.bat" 2>nul',
+    'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
+    'if /I not "%~1"=="--no-pause" pause',
+    'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
+    'exit /b 0'
+  )
+  $UninstText = ($UninstLines -join "`r`n") + "`r`n"
+  [System.IO.File]::WriteAllText($UninstBatPath, $UninstText, [System.Text.ASCIIEncoding]::new())
+  $UninstallCmd = "cmd /c `"$UninstBatPath`" --no-pause"
 }
 
 $Copied = $false
@@ -173,6 +223,8 @@ if ($Json) {
     qianwenExe = $QianwenExe
     launcherPath = $BatPath
     relaunchCommand = $RelaunchCmd
+    uninstallerPath = $UninstBatPath
+    uninstallCommand = $UninstallCmd
     statusCommand = $StatusCmd
     warnings = $Warnings
   } | ConvertTo-Json -Depth 4

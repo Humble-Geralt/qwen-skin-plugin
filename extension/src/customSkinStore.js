@@ -401,6 +401,42 @@
     }
   }
 
+  async function purgeAllCustomSkins() {
+    const revokedUrls = [];
+    for (const url of blobUrlCache.values()) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      revokedUrls.push(url);
+    }
+    blobUrlCache.clear();
+    cachedSkinsMap.clear();
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(MIRROR_KEY);
+    } catch (_) {}
+
+    if (hasIndexedDb()) {
+      try {
+        if (dbPromise) {
+          const db = await dbPromise.catch(() => null);
+          if (db && typeof db.close === 'function') db.close();
+          dbPromise = null;
+        }
+        await new Promise(resolve => {
+          try {
+            const req = indexedDB.deleteDatabase(DB_NAME);
+            req.onsuccess = () => resolve();
+            req.onerror = () => resolve();
+            req.onblocked = () => resolve();
+          } catch (_) {
+            resolve();
+          }
+        });
+      } catch (_) {}
+    }
+    return { purged: true, revokedUrls };
+  }
+
   root.__QWEN_SKIN_CUSTOM_STORE__ = {
     IDB_SCHEME,
     MIRROR_KEY,
@@ -408,6 +444,7 @@
     loadCustomSkinsSync,
     saveInspectedPack,
     deleteCustomSkin,
+    purgeAllCustomSkins,
     getCachedAssetUrl,
     getAssetBlob
   };

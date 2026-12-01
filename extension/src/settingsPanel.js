@@ -9,6 +9,12 @@
   const HOST_ID = 'qw-skin-settings-host';
   const Z_INDEX = 2147483645;
   const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
+  const IS_WIN = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent || '');
+  const UNINSTALL_CMD = IS_MAC
+    ? 'bash ~/.qianwen-skins/uninstall-qianwen-skin.command'
+    : IS_WIN
+      ? 'cmd /c "%USERPROFILE%\\.qianwen-skins\\uninstall-qianwen-skin.bat"'
+      : 'bash ~/.qianwen-skins/uninstall-qianwen-skin.sh';
 
   const FALLBACK_ACCENTS = ['#e5b969', '#7ba3ff', '#9c8cff', '#5cd6d0', '#f4a27e'];
 
@@ -2351,6 +2357,35 @@
 
                 <div class="qw-sec">
                   <div class="qw-sec-head">
+                    <span class="qw-sec-title">彻底卸载与本地缓存清理</span>
+                    <span class="qw-sec-sub">随时零残留退出，不改动千问本体</span>
+                  </div>
+                  <div class="qw-card qw-kbd-list">
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>清空全部皮肤数据并卸除当前页</strong>
+                        <small>立即删除本地保存的 DIY 自定义皮肤包与配置，移除当前页面所有皮肤层与悬浮按钮，恢复纯原版千问</small>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-danger qw-btn-sm" data-action="purge-teardown" data-role="purge-teardown-btn">
+                        ${ICONS.trash}
+                        <span>清空并卸除</span>
+                      </button>
+                    </div>
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>彻底卸载桌面端皮肤插件与后台守护</strong>
+                        <small>双击 <code>~/.qianwen-skins/${IS_MAC ? 'uninstall-qianwen-skin.command' : IS_WIN ? 'uninstall-qianwen-skin.bat' : 'uninstall-qianwen-skin.sh'}</code>，或复制下方一键卸载命令执行（Chrome / Edge 网页版在 <code>chrome://extensions</code> 点「移除」即可）</small>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="copy-uninstall-cmd">
+                        ${ICONS.copy}
+                        <span>复制卸载命令</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
                     <span class="qw-sec-title">抗千问升级保活机制</span>
                     <span class="qw-sec-sub">面向长期稳定运行的工程隔离设计</span>
                   </div>
@@ -2425,6 +2460,8 @@
   let isImportingPack = false;
   let pendingDeleteId = '';
   let pendingDeleteTimer = null;
+  let pendingPurgeConfirm = false;
+  let pendingPurgeTimer = null;
 
   const refs = {};
 
@@ -3159,6 +3196,32 @@
             Promise.resolve(runtime.updateSettings({ enabled: false })).then(() => {
               showToast('已关闭皮肤并回退至原版千问');
             });
+          }
+          return;
+        }
+        if (action === 'copy-uninstall-cmd') {
+          copyTextFallback(UNINSTALL_CMD).then(() => {
+            showToast(`已复制一键卸载命令：${UNINSTALL_CMD}`);
+          });
+          return;
+        }
+        if (action === 'purge-teardown' && runtime) {
+          const btn = shadowRoot.querySelector('[data-role="purge-teardown-btn"]');
+          if (!pendingPurgeConfirm) {
+            pendingPurgeConfirm = true;
+            if (btn) btn.querySelector('span').textContent = '确认清空并卸除？';
+            if (pendingPurgeTimer) clearTimeout(pendingPurgeTimer);
+            pendingPurgeTimer = setTimeout(() => {
+              pendingPurgeConfirm = false;
+              const b = shadowRoot && shadowRoot.querySelector('[data-role="purge-teardown-btn"]');
+              if (b && b.querySelector('span')) b.querySelector('span').textContent = '清空并卸除';
+            }, 4000);
+            return;
+          }
+          pendingPurgeConfirm = false;
+          if (pendingPurgeTimer) clearTimeout(pendingPurgeTimer);
+          if (typeof runtime.teardownFromPage === 'function') {
+            Promise.resolve(runtime.teardownFromPage({ purgeData: true, showNotice: true })).catch(() => {});
           }
           return;
         }

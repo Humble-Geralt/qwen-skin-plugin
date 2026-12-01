@@ -39,6 +39,7 @@ function parseArgs(argv) {
     launchNow: false,
     json: false,
     uninstall: false,
+    purgeRepo: false,
     copyClipboard: true,
     cdpPort: Number(process.env.QW_SKIN_CDP_PORT || 19222)
   };
@@ -60,6 +61,8 @@ function parseArgs(argv) {
       opts.json = true;
     } else if (a === '--uninstall') {
       opts.uninstall = true;
+    } else if (a === '--purge-repo') {
+      opts.purgeRepo = true;
     } else if (a.startsWith('--port=')) {
       opts.cdpPort = Number(a.slice(7)) || opts.cdpPort;
     } else if (a === '-h' || a === '--help') {
@@ -270,9 +273,46 @@ tail -n 25 "$LOG_FILE" || true
 exit 1
 `;
     fs.writeFileSync(launcherPath, script, { mode: 0o755 });
+    const uninstallerPath = path.join(baseDir, 'uninstall-qianwen-skin.command');
+    const extFolderName = path.basename(targetExtDir);
+    const uninstallScript = `#!/usr/bin/env bash
+set -euo pipefail
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+DAEMON_JS="$BASE_DIR/cdp-daemon.mjs"
+CDP_PORT="\${QW_SKIN_CDP_PORT:-${cdpPort}}"
+
+NODE_BIN="$(command -v node || true)"
+for cand in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/Library/Application Support/Qianwen/qwen-agent/resources/bins/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+
+echo "✦ 正在实时卸除千问皮肤并停止后台守护..."
+if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
+  "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
+fi
+
+rm -rf "$BASE_DIR/${extFolderName}"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" \\
+      "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh" \\
+      "$BASE_DIR/启动千问-大小姐皮肤.command" "$BASE_DIR/启动千问-大小姐皮肤.bat"
+if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then
+  rm -rf "$BASE_DIR/repo"
+fi
+echo "✓ 已彻底卸载千问大小姐皮肤插件（千问本体零改动，已恢复原版千问）。"
+echo "  如在 Chrome / Edge 网页版加载过扩展，请在 chrome://extensions 中点「移除」。"
+rm -f "$BASE_DIR/uninstall-qianwen-skin.command"
+rmdir "$BASE_DIR" 2>/dev/null || true
+`;
+    fs.writeFileSync(uninstallerPath, uninstallScript, { mode: 0o755 });
     return {
       launcherPath,
       relaunchCommand: `bash "${launcherPath}"`,
+      uninstallerPath,
+      uninstallCommand: `bash "${uninstallerPath}"`,
       statusCommand
     };
   }
@@ -315,9 +355,36 @@ exit 1
       'exit /b 1'
     ].join('\r\n') + '\r\n';
     fs.writeFileSync(launcherPath, bat, 'ascii');
+    const uninstallerPath = path.join(baseDir, 'uninstall-qianwen-skin.bat');
+    const uninstallBat = [
+      '@echo off',
+      'setlocal',
+      'set "BASE_DIR=%~dp0"',
+      'if "%BASE_DIR:~-1%"=="\\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+      'set "DAEMON_JS=%BASE_DIR%\\cdp-daemon.mjs"',
+      `if "%QW_SKIN_CDP_PORT%"=="" set "QW_SKIN_CDP_PORT=${cdpPort}"`,
+      'set "NODE_BIN="',
+      'for /f "delims=" %%i in (\'where node 2^>nul\') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+      'if not defined NODE_BIN if exist "%ProgramFiles%\\nodejs\\node.exe" set "NODE_BIN=%ProgramFiles%\\nodejs\\node.exe"',
+      'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+      'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+      'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+      'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
+      `if exist "%BASE_DIR%\\${extFolderName}" rmdir /S /Q "%BASE_DIR%\\${extFolderName}"`,
+      'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
+      'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+      'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
+      'echo [Qwen Skin] If loaded in Chrome/Edge web browser, remove it at chrome://extensions.',
+      'if /I not "%~1"=="--no-pause" pause',
+      'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
+      'exit /b 0'
+    ].join('\r\n') + '\r\n';
+    fs.writeFileSync(uninstallerPath, uninstallBat, 'ascii');
     return {
       launcherPath,
       relaunchCommand: `cmd /c "${launcherPath}" --no-pause`,
+      uninstallerPath,
+      uninstallCommand: `cmd /c "${uninstallerPath}" --no-pause`,
       statusCommand
     };
   }
@@ -356,9 +423,37 @@ tail -n 25 "$LOG_FILE" || true
 exit 1
 `;
   fs.writeFileSync(launcherPath, sh, { mode: 0o755 });
+  const uninstallerPath = path.join(baseDir, 'uninstall-qianwen-skin.sh');
+  const extFolderName = path.basename(targetExtDir);
+  const uninstallSh = `#!/usr/bin/env bash
+set -euo pipefail
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+DAEMON_JS="$BASE_DIR/cdp-daemon.mjs"
+CDP_PORT="\${QW_SKIN_CDP_PORT:-${cdpPort}}"
+NODE_BIN="$(command -v node || true)"
+for cand in /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
+  "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
+fi
+rm -rf "$BASE_DIR/${extFolderName}"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/launch-qianwen-skin.sh"
+if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
+echo "✓ 已彻底卸载千问大小姐皮肤插件。"
+rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
+rmdir "$BASE_DIR" 2>/dev/null || true
+`;
+  fs.writeFileSync(uninstallerPath, uninstallSh, { mode: 0o755 });
   return {
     launcherPath,
     relaunchCommand: `bash "${launcherPath}"`,
+    uninstallerPath,
+    uninstallCommand: `bash "${uninstallerPath}"`,
     statusCommand
   };
 }
@@ -368,6 +463,18 @@ function main() {
   const baseDir = path.dirname(opts.target);
 
   if (opts.uninstall) {
+    // 1) Live teardown running Qianwen pages & stop background daemon cleanly
+    const daemonCandidates = [path.join(baseDir, 'cdp-daemon.mjs'), SOURCE_DAEMON];
+    const daemonForTeardown = daemonCandidates.find(p => fs.existsSync(p));
+    if (daemonForTeardown) {
+      try {
+        spawnSync(
+          process.execPath,
+          [daemonForTeardown, '--teardown', '--purge-data', `--port=${opts.cdpPort}`, '--json'],
+          { stdio: 'ignore', timeout: 8000 }
+        );
+      } catch (_) {}
+    }
     stopDaemonPidFile(path.join(baseDir, 'cdp-daemon.pid'));
     if (baseDir !== DEFAULT_BASE_DIR) {
       stopDaemonPidFile(path.join(DEFAULT_BASE_DIR, 'cdp-daemon.pid'));
@@ -381,15 +488,24 @@ function main() {
       'launch-qianwen-skin.command',
       'launch-qianwen-skin.bat',
       'launch-qianwen-skin.sh',
+      'uninstall-qianwen-skin.command',
+      'uninstall-qianwen-skin.bat',
+      'uninstall-qianwen-skin.sh',
       '启动千问-大小姐皮肤.command',
       '启动千问-大小姐皮肤.bat'
     ]) {
       fs.rmSync(path.join(baseDir, f), { force: true });
     }
+    if (opts.purgeRepo) {
+      const repoDir = path.join(baseDir, 'repo');
+      if (fs.existsSync(path.join(repoDir, 'SKILL.md'))) {
+        fs.rmSync(repoDir, { recursive: true, force: true });
+      }
+    }
     if (opts.json) {
-      console.log(JSON.stringify({ ok: true, action: 'uninstall', removed: opts.target }, null, 2));
+      console.log(JSON.stringify({ ok: true, action: 'uninstall', removed: opts.target, purgedRepo: !!opts.purgeRepo }, null, 2));
     } else {
-      console.log(`✓ 已卸载千问皮肤扩展与守护进程: ${baseDir}`);
+      console.log(`✓ 已实时卸除页面皮肤并彻底卸载插件: ${baseDir}`);
     }
     return;
   }
@@ -472,6 +588,8 @@ function main() {
     qianwen,
     launcherPath: launcher ? launcher.launcherPath : null,
     relaunchCommand: launcher ? launcher.relaunchCommand : null,
+    uninstallerPath: launcher ? launcher.uninstallerPath : null,
+    uninstallCommand: launcher ? launcher.uninstallCommand : null,
     statusCommand: launcher ? launcher.statusCommand : null,
     activation: {
       qianwenDesktopRecommended: launcher
@@ -513,6 +631,7 @@ function main() {
   }
   if (launcher) {
     console.log(`✓ 一键启动器    : ${launcher.launcherPath}`);
+    console.log(`✓ 一键卸载器    : ${launcher.uninstallerPath}`);
   }
   console.log('');
   console.log('【千问桌面端立即生效（零修改 App · 自动自检）】');

@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="#一句话安装丢给千问直接生效">一句话安装</a> ·
+  <a href="#一键彻底卸载零残留恢复原版">一键卸载</a> ·
   <a href="#换肤前后对比与全屏代码绘人开场">换肤对比与开场</a> ·
   <a href="#6-套千问大小姐主题风格总览全部内置--开箱即切">6 套内置皮肤</a> ·
   <a href="#diy-打造专属皮肤包复制提示词--一键导入-qwskinzip">DIY 皮肤包导入</a> ·
@@ -78,6 +79,18 @@
     </tr>
   </tbody>
 </table>
+
+### 一键彻底卸载（零残留恢复原版）
+
+因为全程**不修改千问本体文件**，无论你在桌面端还是浏览器网页版，都能随时一键彻底卸载，且**无需重启千问就会实时恢复纯原版界面**：
+
+- **方式 A · 一句话让千问卸载**：直接发给千问 `帮我彻底卸载千问大小姐皮肤，运行 ~/.qianwen-skins/uninstall-qianwen-skin.*`（千问会按 [`SKILL.md`](./SKILL.md) 实时卸除页面皮肤、停掉后台守护并删清 `~/.qianwen-skins/` 目录）。
+- **方式 B · 双击或运行一键卸载器**（安装时已自动生成在 `~/.qianwen-skins/`，会自动实时卸除当前打开的千问界面皮肤 + 停止后台守护 + 清理全部本地缓存与文件）：
+  - **macOS**：双击或运行 `bash ~/.qianwen-skins/uninstall-qianwen-skin.command`
+  - **Windows**：双击或运行 `%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat`（PowerShell 运行 `& "$HOME\.qianwen-skins\uninstall-qianwen-skin.bat"`）
+  - **Linux**：运行 `bash ~/.qianwen-skins/uninstall-qianwen-skin.sh`
+- **方式 C · 千问界面内直接操作**：按 `⌘⇧K`（Windows 为 `Ctrl+Shift+K`）→「兼容与安全」→ 点击 **「清空并卸除」**（立即清空本地 DIY 皮肤缓存并把当前页还原为原版），或点 **「复制卸载命令」**。
+- **Chrome / Edge 网页版**：打开 `chrome://extensions`，在「千问皮肤工坊」卡片上点击 **「移除」** 即可 100% 卸载。
 
 ---
 
