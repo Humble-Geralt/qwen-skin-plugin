@@ -45,6 +45,7 @@
     "--ty-theme-primary": "#e5b969",
     "--ty-color-primary": "#e5b969",
     "--ty-text-theme": "#e5b969",
+    "--ty-text-link": "#7ba3ff",
     "--ty-background-base": "#0e1224",
     "--ty-color-bg-base": "#0e1224",
     "--ty-background-primary": "#0e1224",

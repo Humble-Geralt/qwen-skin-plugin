@@ -358,6 +358,8 @@ async function openCdpClient(wsUrl) {
 
   let seq = 1;
   const pending = new Map();
+  const eventHandlers = [];
+  const closeHandlers = [];
   let closed = false;
 
   rawWs.on('message', text => {
@@ -376,6 +378,12 @@ async function openCdpClient(wsUrl) {
       } else {
         resolve(msg.result || {});
       }
+    } else if (!msg.id && msg.method) {
+      for (const fn of eventHandlers) {
+        try {
+          fn(msg.method, msg.params || {});
+        } catch (_) {}
+      }
     }
   });
 
@@ -386,6 +394,9 @@ async function openCdpClient(wsUrl) {
       p.reject(new Error('CDP socket closed'));
     }
     pending.clear();
+    for (const fn of closeHandlers) {
+      try { fn(); } catch (_) {}
+    }
   });
 
   return {
@@ -400,6 +411,12 @@ async function openCdpClient(wsUrl) {
         pending.set(id, { resolve, reject, timer });
         rawWs.send(JSON.stringify({ id, method, params }));
       });
+    },
+    onEvent(fn) {
+      if (typeof fn === 'function') eventHandlers.push(fn);
+    },
+    onClose(fn) {
+      if (typeof fn === 'function') closeHandlers.push(fn);
     },
     isClosed: () => closed,
     close: () => {
@@ -772,6 +789,68 @@ function isSettingsTarget(target) {
   return /^chrome:\/\/qianwen-settings(\/|$|\?|#)/i.test(url);
 }
 
+/**
+ * Critical signing-safety invariant:
+ * Qianwen's native `chrome.quarkWirelessSecurityGuardPrivate.sign()` rejects requests
+ * with `can not use with devtools` whenever ANY page-level CDP WebSocket is attached to
+ * a main Qianwen WebContents (`DevToolsAgentHost::IsAttached`).
+ * Therefore, we NEVER hold a persistent page-level CDP session on main Qianwen pages!
+ * Only standalone `chrome://qianwen-settings/` windows (which never sign chat APIs) may
+ * retain a resident session for live theme synchronization.
+ */
+export function shouldKeepPageSessionOpen(target, mode = 'attach') {
+  return mode !== 'once' && isSettingsTarget(target);
+}
+
+function getUrlOrigin(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    return `${u.protocol}//${u.host}`.toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
+
+export function shouldReprobeOnTargetChange(prevInfo, nextInfo) {
+  if (!prevInfo || !nextInfo) return false;
+  const prevUrl = String(prevInfo.url || '');
+  const nextUrl = String(nextInfo.url || '');
+  const prevTitle = String(prevInfo.title || '').trim();
+  const nextTitle = String(nextInfo.title || '').trim();
+
+  // Identical url + title (e.g. attached flag toggled or /json/list re-poll): never re-probe!
+  if (prevUrl === nextUrl && prevTitle === nextTitle) {
+    return false;
+  }
+
+  // Origin change (e.g. chrome://newtab <-> https://www.qianwen.com, or external -> Qianwen)
+  const prevOrigin = getUrlOrigin(prevUrl);
+  const nextOrigin = getUrlOrigin(nextUrl);
+  if (prevOrigin && nextOrigin && prevOrigin !== nextOrigin) {
+    return true;
+  }
+
+  // URL explicitly returning to chrome://newtab from a different URL
+  if (prevUrl !== nextUrl && /^chrome:\/\/newtab\/?$/i.test(nextUrl)) {
+    return true;
+  }
+
+  // Genuine full-document reload / navigation transient titles (only when title actually changed)
+  if (
+    prevTitle !== nextTitle &&
+    (
+      !nextTitle ||
+      /^(chrome:\/\/newtab\/?|新标签页|new tab|千问|about:blank|loading)$/i.test(nextTitle) ||
+      /^https?:\/\//i.test(nextTitle) ||
+      /^([a-z0-9-]+\.)*(qianwen\.com|qianwenai\.com|tongyi\.aliyun\.com|tongyi\.com|qwen\.ai)(\/|$)/i.test(nextTitle)
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isCandidateTarget(target) {
   if (!target || target.type !== 'page' || !target.webSocketDebuggerUrl) return false;
   const url = String(target.url || '');
@@ -795,6 +874,7 @@ const VERIFY_DOM_EXPR = `(() => {
     surface: html ? (html.getAttribute('data-qw-surface') || (location.hostname === 'qianwen-settings' ? 'settings' : 'main')) : 'main',
     isQwenRoot: !!(html && html.classList.contains('qwen-root')),
     injected: !!rt,
+    pending: !!globalThis.__QWEN_SKIN_CDP_PENDING__,
     cdpMode: !!globalThis.__QWEN_SKIN_CDP_MODE__,
     skinEnabled: st ? st.enabled !== false : true,
     skinId: (html && html.getAttribute('data-qw-skin')) || (st ? st.activeSkinId : null),
@@ -835,29 +915,45 @@ async function probeTarget(target) {
   }
 }
 
-async function injectIntoTarget(target, bundleSource, keepSessionOpen = false) {
-  const client = await openCdpClient(target.webSocketDebuggerUrl);
-  try {
+async function injectWithClient(client, target, bundleSource, keepSessionOpen = false) {
+  // Enforce signing-safety invariant: never hold a persistent page WS on non-settings tabs
+  const allowKeepOpen = !!keepSessionOpen && isSettingsTarget(target);
+  if (allowKeepOpen) {
     await client.send('Page.enable', {}, 4000);
     await client.send('Page.addScriptToEvaluateOnNewDocument', { source: bundleSource }, 10000);
-    const evalRes = await client.send('Runtime.evaluate', {
-      expression: bundleSource,
-      returnByValue: false
-    }, 10000);
-    if (evalRes && evalRes.exceptionDetails) {
-      throw new Error(evalRes.exceptionDetails.text || 'Injection runtime exception');
-    }
-    await sleep(450);
-    const verify = await client.send('Runtime.evaluate', {
+  }
+  const evalRes = await client.send('Runtime.evaluate', {
+    expression: bundleSource,
+    returnByValue: false
+  }, 10000);
+  if (evalRes && evalRes.exceptionDetails) {
+    throw new Error(evalRes.exceptionDetails.text || 'Injection runtime exception');
+  }
+  await sleep(220);
+  let verify = await client.send('Runtime.evaluate', {
+    expression: VERIFY_DOM_EXPR,
+    returnByValue: true
+  }, 4000);
+  let status = verify?.result?.value || null;
+  if (!status || !status.injected) {
+    await sleep(260);
+    verify = await client.send('Runtime.evaluate', {
       expression: VERIFY_DOM_EXPR,
       returnByValue: true
     }, 4000);
-    const status = verify?.result?.value || null;
-    if (!keepSessionOpen) {
-      client.close();
-      return { status, client: null };
-    }
-    return { status, client };
+    status = verify?.result?.value || null;
+  }
+  if (!allowKeepOpen) {
+    client.close();
+    return { status, client: null };
+  }
+  return { status, client };
+}
+
+async function injectIntoTarget(target, bundleSource, keepSessionOpen = false) {
+  const client = await openCdpClient(target.webSocketDebuggerUrl);
+  try {
+    return await injectWithClient(client, target, bundleSource, keepSessionOpen);
   } catch (err) {
     client.close();
     throw err;
@@ -989,6 +1085,8 @@ async function runTeardown(opts) {
       for (const id of [
         'qw-skin-runtime-style',
         'qw-skin-backdrop-host',
+        'qw-skin-fx-host',
+        'qw-skin-mascot-host',
         'qw-skin-entry-host',
         'qw-skin-settings-host',
         'qw-skin-intro-host',
@@ -1001,7 +1099,7 @@ async function runTeardown(opts) {
       }
       if (purge) {
         try {
-          for (const k of ['qw-skin-settings-v1', 'qw-skin-custom-meta-v1', 'qw-skin-intro-daily-v1', 'qw-skin-entry-top-v1']) {
+          for (const k of ['qw-skin-settings-v1', 'qw-skin-custom-meta-v1', 'qw-skin-intro-daily-v1', 'qw-skin-entry-top-v1', 'qwSkinEntryBottomPx']) {
             localStorage.removeItem(k);
           }
         } catch (_) {}
@@ -1120,43 +1218,178 @@ async function runResident(opts) {
   }
 
   const injectedTargets = new Map();
+  // ONLY chrome://qianwen-settings/ targets are ever stored in attachedClients!
+  // Main Qianwen tabs MUST NEVER keep an open page-level CDP WS (breaks quarkWirelessSecurityGuardPrivate.sign).
   const attachedClients = new Map();
   const skippedTargets = new Map(); // targetId -> last skipped url (prevents 8MB/900ms storm on non-Qwen newtab)
+  const lastTargetInfo = new Map(); // targetId -> { url, title }
+  let browserClient = null;
+  let wakeTimer = null;
+  let wakeResolver = null;
+  let lastSettingsSyncAt = 0;
   let hadConnection = false;
   let consecutiveMisses = 0;
   let onceAttempts = 0;
 
-  async function readMainSyncState() {
+  function syncDaemonStateFile() {
+    if (opts.mode === 'once') return;
+    writeDaemonState({
+      running: true,
+      pid: process.pid,
+      cdpPort: opts.cdpPort,
+      assetPort,
+      detachedMainPages: true,
+      attachedSettingsClients: attachedClients.size,
+      injectedPages: Array.from(injectedTargets.values())
+    });
+  }
+
+  function wakeLoop(delayMs = 0) {
+    if (wakeTimer) {
+      clearTimeout(wakeTimer);
+      wakeTimer = null;
+    }
+    if (delayMs > 0) {
+      wakeTimer = setTimeout(() => {
+        wakeTimer = null;
+        if (wakeResolver) {
+          const fn = wakeResolver;
+          wakeResolver = null;
+          fn();
+        }
+      }, delayMs);
+      return;
+    }
+    if (wakeResolver) {
+      const fn = wakeResolver;
+      wakeResolver = null;
+      fn();
+    }
+  }
+
+  function waitWithWake(ms) {
+    return new Promise(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        if (wakeResolver === done) wakeResolver = null;
+        resolve();
+      };
+      const t = setTimeout(done, ms);
+      wakeResolver = done;
+    });
+  }
+
+  // Browser-level CDP monitor (ws://.../devtools/browser/<id> + Target.setDiscoverTargets):
+  // Zero interference with page-level DevToolsAgentHost::IsAttached / native signing!
+  async function ensureBrowserMonitor() {
+    if (opts.mode === 'once') return;
+    if (browserClient && !browserClient.isClosed()) return;
+    let cli = null;
+    try {
+      const ver = await httpGetJson(`http://127.0.0.1:${opts.cdpPort}/json/version`, 1500);
+      if (!ver || !ver.webSocketDebuggerUrl) return;
+      cli = await openCdpClient(ver.webSocketDebuggerUrl);
+      cli.onEvent((method, params) => {
+        const info = params && params.targetInfo;
+        if (method === 'Target.targetCreated' && info && info.type === 'page') {
+          const id = info.targetId;
+          if (!lastTargetInfo.has(id)) {
+            lastTargetInfo.set(id, { url: info.url || '', title: info.title || '' });
+          }
+          if (!injectedTargets.has(id) && isCandidateTarget({ type: 'page', url: info.url, webSocketDebuggerUrl: 'ws://placeholder' })) {
+            wakeLoop(140);
+          }
+        } else if (method === 'Target.targetInfoChanged' && info && info.type === 'page') {
+          const id = info.targetId;
+          const prev = lastTargetInfo.get(id);
+          const next = { url: info.url || '', title: info.title || '' };
+          lastTargetInfo.set(id, next);
+          if (prev && prev.url === next.url && prev.title === next.title) {
+            return;
+          }
+          if (injectedTargets.has(id) && !isSettingsTarget(next) && shouldReprobeOnTargetChange(prev, next)) {
+            injectedTargets.delete(id);
+            skippedTargets.delete(id);
+            wakeLoop(240);
+          } else if (!injectedTargets.has(id) && isCandidateTarget({ type: 'page', url: next.url, webSocketDebuggerUrl: 'ws://placeholder' })) {
+            const skipRec = skippedTargets.get(id);
+            if (!skipRec || !skipRec.permanent || skipRec.url !== next.url) {
+              if (skipRec && skipRec.url !== next.url) skippedTargets.delete(id);
+              wakeLoop(180);
+            }
+          }
+        } else if (method === 'Target.targetDestroyed' && params && params.targetId) {
+          const id = params.targetId;
+          const hadState = injectedTargets.has(id) || attachedClients.has(id);
+          lastTargetInfo.delete(id);
+          injectedTargets.delete(id);
+          skippedTargets.delete(id);
+          const settingsCli = attachedClients.get(id);
+          if (settingsCli) {
+            try { settingsCli.close(); } catch (_) {}
+            attachedClients.delete(id);
+          }
+          if (hadState) {
+            syncDaemonStateFile();
+          }
+        }
+      });
+      cli.onClose(() => {
+        if (browserClient === cli) browserClient = null;
+      });
+      await cli.send('Target.setDiscoverTargets', { discover: true }, 4000);
+      browserClient = cli;
+    } catch (_) {
+      if (cli && cli !== browserClient) {
+        try { cli.close(); } catch (_) {}
+      }
+      // Fall back cleanly to /json/list polling if browser WS is momentarily unavailable
+    }
+  }
+
+  const READ_MAIN_STATE_EXPR = `(() => {
+    const rt = globalThis.__QWEN_SKIN_RUNTIME__;
+    if (!rt) return null;
+    const s = rt.getSettings();
+    const active = rt.getActiveSkin ? rt.getActiveSkin() : null;
+    const safeActive = active && active.isCustom ? {
+      schemaVersion: 1, id: active.id, name: active.name, baseGround: active.baseGround,
+      isCustom: true, tokens: active.tokens, defaults: active.defaults
+    } : null;
+    return {
+      focused: typeof document !== 'undefined' && (document.hasFocus() || document.visibilityState === 'visible'),
+      settings: s,
+      customActiveSkin: safeActive
+    };
+  })()`;
+
+  // Ephemeral (<30ms) connect-read-close ONLY invoked on-demand when chrome://qianwen-settings/ is open!
+  async function readMainSyncState(candidates) {
     let fallbackState = null;
-    for (const [id, status] of injectedTargets.entries()) {
-      if (status && status.surface === 'settings') continue;
-      const cli = attachedClients.get(id);
-      if (!cli || cli.isClosed()) continue;
+    const mainCandidates = (candidates || []).filter(t => t && !isSettingsTarget(t) && injectedTargets.has(t.id));
+    for (const target of mainCandidates) {
+      let cli = null;
       try {
+        cli = await openCdpClient(target.webSocketDebuggerUrl);
         const res = await cli.send('Runtime.evaluate', {
-          expression: `(() => {
-            const rt = globalThis.__QWEN_SKIN_RUNTIME__;
-            if (!rt) return null;
-            const s = rt.getSettings();
-            const active = rt.getActiveSkin ? rt.getActiveSkin() : null;
-            const safeActive = active && active.isCustom ? {
-              schemaVersion: 1, id: active.id, name: active.name, baseGround: active.baseGround,
-              isCustom: true, tokens: active.tokens, defaults: active.defaults
-            } : null;
-            return {
-              focused: typeof document !== 'undefined' && (document.hasFocus() || document.visibilityState === 'visible'),
-              settings: s,
-              customActiveSkin: safeActive
-            };
-          })()`,
+          expression: READ_MAIN_STATE_EXPR,
           returnByValue: true
-        }, 2500);
+        }, 2000);
         const val = res && res.result && res.result.value;
         if (val && val.settings) {
           if (val.focused) return { settings: val.settings, customActiveSkin: val.customActiveSkin };
           if (!fallbackState) fallbackState = { settings: val.settings, customActiveSkin: val.customActiveSkin };
         }
-      } catch (_) {}
+      } catch (_) {
+        // Ignore transient read errors
+      } finally {
+        if (cli) {
+          try { cli.close(); } catch (_) {}
+        }
+      }
     }
     return fallbackState;
   }
@@ -1191,6 +1424,14 @@ async function runResident(opts) {
   }
 
   const cleanupAll = () => {
+    if (wakeTimer) {
+      clearTimeout(wakeTimer);
+      wakeTimer = null;
+    }
+    if (browserClient) {
+      try { browserClient.close(); } catch (_) {}
+      browserClient = null;
+    }
     for (const c of attachedClients.values()) {
       try { c.close(); } catch (_) {}
     }
@@ -1202,7 +1443,7 @@ async function runResident(opts) {
   process.on('SIGINT', () => { cleanupAll(); process.exit(0); });
   process.on('SIGTERM', () => { cleanupAll(); process.exit(0); });
 
-  // Poll loop: inject into every Qianwen page target as it appears
+  // Resident loop: browser-level Target.setDiscoverTargets + zero persistent page WS on main Qianwen tabs
   while (true) {
     let targets = null;
     try {
@@ -1234,31 +1475,62 @@ async function runResident(opts) {
       continue;
     }
 
+    await ensureBrowserMonitor();
+
     const candidates = targets.filter(isCandidateTarget);
     const activeIds = new Set(candidates.map(t => t.id));
+
+    // Seed / sync lastTargetInfo snapshot and detect any target change if browser WS missed an event
+    for (const target of candidates) {
+      const prev = lastTargetInfo.get(target.id);
+      const next = { url: target.url || '', title: target.title || '' };
+      if (prev && injectedTargets.has(target.id) && !isSettingsTarget(target) && shouldReprobeOnTargetChange(prev, next)) {
+        injectedTargets.delete(target.id);
+        skippedTargets.delete(target.id);
+      }
+      lastTargetInfo.set(target.id, next);
+    }
+
+    let removedStaleTargets = false;
     for (const oldId of injectedTargets.keys()) {
       const cli = attachedClients.get(oldId);
       if (!activeIds.has(oldId) || (cli && cli.isClosed())) {
         injectedTargets.delete(oldId);
+        removedStaleTargets = true;
         if (cli) {
           try { cli.close(); } catch (_) {}
           attachedClients.delete(oldId);
         }
       }
     }
+    if (removedStaleTargets) {
+      syncDaemonStateFile();
+    }
 
     for (const oldId of skippedTargets.keys()) {
       if (!activeIds.has(oldId)) skippedTargets.delete(oldId);
+    }
+    for (const oldId of lastTargetInfo.keys()) {
+      if (!activeIds.has(oldId)) lastTargetInfo.delete(oldId);
     }
 
     for (const target of candidates) {
       if (injectedTargets.has(target.id)) continue;
       const skipRec = skippedTargets.get(target.id);
       if (skipRec && skipRec.url === target.url && skipRec.permanent) continue;
+      let sharedCli = null;
       try {
-        // Lightweight ~200-byte pre-probe before sending 4 MB bundle (prevents retry storm on non-Qwen newtab / ?qw-skin=off)
-        const preDom = await probeTarget(target);
+        // Single short-lived socket for probe + inject (closes immediately on main pages!)
+        sharedCli = await openCdpClient(target.webSocketDebuggerUrl);
+        const preRes = await sharedCli.send('Runtime.evaluate', {
+          expression: VERIFY_DOM_EXPR,
+          returnByValue: true
+        }, 4000);
+        const preDom = preRes?.result?.value || null;
+
         if (!isEligibleProbedTarget(target, preDom)) {
+          sharedCli.close();
+          sharedCli = null;
           const href = String((preDom && preDom.href) || target.url || '');
           const isKillSwitch = href.includes('qw-skin=off');
           const prevMisses = skipRec && skipRec.url === target.url ? skipRec.misses : 0;
@@ -1269,40 +1541,81 @@ async function runResident(opts) {
             // Only permanently skip after page finishes loading & fails 5 consecutive probes (prevents cold-boot race)
             permanent: isKillSwitch || nextMisses >= 5
           });
+          if (!isKillSwitch && preDom && preDom.readyState && preDom.readyState !== 'complete') {
+            wakeLoop(280);
+          }
           continue;
         }
         skippedTargets.delete(target.id);
 
-        const keepOpen = opts.mode !== 'once';
+        const keepOpen = shouldKeepPageSessionOpen(target, opts.mode);
+
+        // If a main Qianwen page is ALREADY injected (e.g. daemon hot-restarted), record it & stay 100% detached!
+        if (preDom && preDom.injected && !keepOpen) {
+          sharedCli.close();
+          sharedCli = null;
+          injectedTargets.set(target.id, preDom);
+          syncDaemonStateFile();
+          continue;
+        }
+
+        // If a main page is still mid-reload (`loading` without qwen-root), wait briefly before sending 4 MB bundle
+        if (!isSettingsTarget(target) && preDom && preDom.readyState === 'loading' && !preDom.isQwenRoot) {
+          sharedCli.close();
+          sharedCli = null;
+          wakeLoop(260);
+          continue;
+        }
+
         let targetBundle = bundleSource;
         if (isSettingsTarget(target)) {
-          const mainState = await readMainSyncState();
+          const mainState = await readMainSyncState(candidates);
+          lastSettingsSyncAt = Date.now();
           const preamble = mainState
             ? `globalThis.__QWEN_SKIN_SURFACE__ = "settings"; globalThis.__QWEN_SKIN_INITIAL_SETTINGS__ = ${JSON.stringify(mainState.settings)}; globalThis.__QWEN_SKIN_EXTERNAL_ACTIVE__ = ${JSON.stringify(mainState.customActiveSkin || null)};\n`
             : `globalThis.__QWEN_SKIN_SURFACE__ = "settings";\n`;
           targetBundle = preamble + bundleSource;
         }
-        const { status, client } = await injectIntoTarget(target, targetBundle, keepOpen);
+        const { status, client } = await injectWithClient(sharedCli, target, targetBundle, keepOpen);
+        sharedCli = null;
         if (status && status.injected) {
           injectedTargets.set(target.id, status);
-          if (client) attachedClients.set(target.id, client);
+          if (client && keepOpen) {
+            attachedClients.set(target.id, client);
+            const targetId = target.id;
+            client.onClose(() => {
+              if (attachedClients.get(targetId) === client) {
+                attachedClients.delete(targetId);
+                injectedTargets.delete(targetId);
+                syncDaemonStateFile();
+              }
+            });
+          } else if (client) {
+            client.close();
+          }
           if (!opts.json) {
             console.log(
               `✓ 已实装注入千问页面: ${status.href} | surface=${status.surface || 'main'} | skin=${status.skinId} | style=${status.hasRuntimeStyle} | backdrop=${status.hasBackdrop} | entry=${status.hasEntryButton}`
             );
           }
-          writeDaemonState({
-            running: true,
-            pid: process.pid,
-            cdpPort: opts.cdpPort,
-            assetPort,
-            injectedPages: Array.from(injectedTargets.values())
-          });
+          syncDaemonStateFile();
         } else {
-          skippedTargets.set(target.id, { url: target.url, misses: 5, permanent: true });
           if (client) client.close();
+          // Never permanently blacklist an eligible Qianwen target on a transient mid-reload miss!
+          const stillEligible = isEligibleProbedTarget(target, status);
+          const prevMisses = skipRec && skipRec.url === target.url ? skipRec.misses : 0;
+          const nextMisses = prevMisses + 1;
+          if (stillEligible && nextMisses < 6) {
+            skippedTargets.set(target.id, { url: target.url, misses: nextMisses, permanent: false });
+            wakeLoop(320);
+          } else {
+            skippedTargets.set(target.id, { url: target.url, misses: nextMisses, permanent: !stillEligible });
+          }
         }
       } catch (err) {
+        if (sharedCli) {
+          try { sharedCli.close(); } catch (_) {}
+        }
         // Page might still be navigating; retry on next poll tick
         if (!opts.json && opts.mode === 'once') {
           console.error(`! 注入暂未就绪 (${target.url}): ${err.message}`);
@@ -1310,11 +1623,13 @@ async function runResident(opts) {
       }
     }
 
-    // Keep any open chrome://qianwen-settings/ window live-synced with main window skin state
+    // Keep any open chrome://qianwen-settings/ window live-synced with main window skin state.
+    // Strictly skipped when no settings window is open (0 CDP touches to main tabs in normal chat!).
     if (opts.mode !== 'once') {
       const hasSettingsWin = Array.from(injectedTargets.values()).some(p => p && p.surface === 'settings');
-      if (hasSettingsWin) {
-        const mainState = await readMainSyncState();
+      if (hasSettingsWin && Date.now() - lastSettingsSyncAt >= 1500) {
+        lastSettingsSyncAt = Date.now();
+        const mainState = await readMainSyncState(candidates);
         if (mainState) {
           await syncSettingsToSettingsWindows(mainState);
         }
@@ -1333,7 +1648,7 @@ async function runResident(opts) {
       }
     }
 
-    await sleep(900);
+    await waitWithWake(1200);
   }
 }
 

@@ -67,7 +67,7 @@
     "--ty-text-line-base": "#1d1f40",
     "--ty-color-text-line": "#1d1f40",
     "--ty-text-secondary": "#474d78",
-    "--ty-text-caption": "#6c7299",
+    "--ty-text-caption": "#565c82",
     "--ty-text-on-inverse": "#ffffff",
     "--ty-line-border": "rgba(91, 92, 230, 0.16)",
     "--ty-line-capsule": "rgba(91, 92, 230, 0.14)",

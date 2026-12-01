@@ -142,6 +142,7 @@
       '--ty-theme-primary': '#e5b969',
       '--ty-color-primary': '#e5b969',
       '--ty-text-theme': '#e5b969',
+      '--ty-text-link': '#7ba3ff',
       '--ty-background-base': '#0e1224',
       '--ty-color-bg-base': '#0e1224',
       '--ty-background-primary': '#0e1224',
@@ -553,7 +554,8 @@
               'qw-skin-settings-v1',
               'qw-skin-custom-meta-v1',
               'qw-skin-intro-daily-v1',
-              'qw-skin-entry-top-v1'
+              'qw-skin-entry-top-v1',
+              'qwSkinEntryBottomPx'
             ]) {
               localStorage.removeItem(k);
             }
@@ -570,9 +572,12 @@
         for (const id of [
           'qw-skin-runtime-style',
           'qw-skin-backdrop-host',
+          'qw-skin-fx-host',
+          'qw-skin-mascot-host',
           'qw-skin-entry-host',
           'qw-skin-settings-host',
-          'qw-skin-intro-host'
+          'qw-skin-intro-host',
+          'qw-skin-toast-host'
         ]) {
           try {
             const el = document.getElementById(id);

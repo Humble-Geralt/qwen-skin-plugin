@@ -562,6 +562,106 @@ async function checkCdpDesktopDaemon() {
         new Function(bundle);
         details.push(`cdp-daemon.mjs 语法通过，生成自包含 CDP 注入包 ${(bundle.length / 1024).toFixed(1)} KB（已通过 JS 语法解析与资产内联校验）`);
       }
+
+      // Signing-safety regression check: NEVER hold persistent page-level CDP WebSocket on main Qianwen pages
+      // (holding page WS breaks chrome.quarkWirelessSecurityGuardPrivate.sign -> 403 EX015)
+      if (typeof mod.shouldKeepPageSessionOpen !== 'function') {
+        errors.push('cdp-daemon.mjs 未导出 shouldKeepPageSessionOpen() 策略函数');
+      } else {
+        const mainUrls = [
+          'chrome://newtab/',
+          'https://www.qianwen.com/',
+          'https://www.qianwen.com/chat/abc123'
+        ];
+        for (const u of mainUrls) {
+          if (mod.shouldKeepPageSessionOpen({ url: u }, 'attach') !== false) {
+            errors.push(`cdp-daemon.mjs 对主千问页 (${u}) 仍保持常驻页面级 CDP 连接，会触发签名接口 EX015 报错`);
+          }
+          if (mod.shouldKeepPageSessionOpen({ url: u }, 'launch') !== false) {
+            errors.push(`cdp-daemon.mjs launch 模式对主千问页 (${u}) 保持常驻页面级 CDP 连接`);
+          }
+        }
+        if (mod.shouldKeepPageSessionOpen({ url: 'chrome://qianwen-settings/' }, 'attach') !== true) {
+          errors.push('cdp-daemon.mjs 应对独立设置页 chrome://qianwen-settings/ 允许常驻同步');
+        }
+        if (mod.shouldKeepPageSessionOpen({ url: 'chrome://qianwen-settings/' }, 'once') !== false) {
+          errors.push('cdp-daemon.mjs once 模式不应保持任何常驻连接');
+        }
+      }
+
+      if (typeof mod.shouldReprobeOnTargetChange !== 'function') {
+        errors.push('cdp-daemon.mjs 未导出 shouldReprobeOnTargetChange() 刷新检测函数');
+      } else {
+        // Normal SPA chat navigation/rename must NOT trigger re-probe/attach!
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'https://www.qianwen.com/chat/a', title: '新对话' },
+            { url: 'https://www.qianwen.com/chat/b', title: '1+1等于几' }
+          ) !== false
+        ) {
+          errors.push('正常日常对话 SPA 切会话/改标题不应触发页面级 CDP 重连探测');
+        }
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'https://www.qianwen.com/chat/a', title: '新对话' },
+            { url: 'https://www.qianwen.com/chat/b', title: '千问怎么用' }
+          ) !== false
+        ) {
+          errors.push('以"千问"开头的普通会话标题不应误触发重连探测');
+        }
+        // Identical steady-state url+title MUST NOT loop re-probing (even on 新标签页/千问/empty)
+        for (const steadyTitle of ['', '新标签页', 'chrome://newtab/', '千问']) {
+          if (
+            mod.shouldReprobeOnTargetChange(
+              { url: 'chrome://newtab/', title: steadyTitle },
+              { url: 'chrome://newtab/', title: steadyTitle }
+            ) !== false
+          ) {
+            errors.push(`稳态未变化标题 (${JSON.stringify(steadyTitle)}) 不应循环触发重连探测`);
+          }
+        }
+        // Genuine reload or origin navigation MUST trigger re-probe!
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'chrome://newtab/', title: '新对话' },
+            { url: 'chrome://newtab/', title: 'chrome://newtab/' }
+          ) !== true
+        ) {
+          errors.push('页面手动刷新 (title 重置为 chrome://newtab/) 应触发浏览器级事件驱动的重注入');
+        }
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'chrome://newtab/', title: '计算1加1' },
+            { url: 'chrome://newtab/', title: '千问' }
+          ) !== true
+        ) {
+          errors.push('页面刷新标题重置为"千问"应触发浏览器级事件驱动的重注入');
+        }
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'https://create.qianwen.com/r/ai-studio-pc/main/gen', title: 'AI 创作' },
+            { url: 'https://create.qianwen.com/r/ai-studio-pc/main/gen', title: 'create.qianwen.com/r/ai-studio-pc/main/gen' }
+          ) !== true
+        ) {
+          errors.push('千问子域名页面刷新 (create.qianwen.com) 应触发重注入');
+        }
+        if (
+          mod.shouldReprobeOnTargetChange(
+            { url: 'https://www.qianwen.com/chat/a', title: '新对话' },
+            { url: 'chrome://newtab/', title: '千问' }
+          ) !== true
+        ) {
+          errors.push('跨源跳转回 chrome://newtab/ 应触发重注入');
+        }
+      }
+
+      const daemonSrc = fs.readFileSync(daemonPath, 'utf8');
+      if (!daemonSrc.includes('Target.setDiscoverTargets')) {
+        errors.push('cdp-daemon.mjs 缺少浏览器级 Target.setDiscoverTargets 监听');
+      }
+      if (errors.length === 0) {
+        details.push('主千问页零常驻页面级 CDP WS + 浏览器级 Target.setDiscoverTargets 刷新自愈策略校验通过');
+      }
     } catch (err) {
       errors.push(`buildInjectionBundle 校验失败: ${err.message}`);
     }
@@ -770,14 +870,41 @@ async function checkSkinPackEngine() {
       '--color-Text_Black:',
       '--ant-color-primary:',
       '--workbench-question-background:',
-      '--chat-input-glow-'
+      '--chat-input-glow-',
+      '--qk-md-code-light-code-pre-bg:',
+      '--qk-md-code-dark-code-pre-bg:',
+      '[data-snapshot-workbench-detail-panel="true"]',
+      '[data-task-center-top-bar="true"]::before',
+      '[data-preview-surface="true"]',
+      '[data-slot="switch"][data-state="checked"]',
+      '[data-user-query-block="true"]',
+      '[data-role="user"] [data-question-collapsed]'
     ]) {
       if (!cssOut.includes(requiredPrefix)) {
-        errors.push(`tokenEngine 输出 CSS 遗漏命名空间前缀: ${requiredPrefix}`);
+        errors.push(`tokenEngine 输出 CSS 遗漏关键适配规则/命名空间: ${requiredPrefix}`);
       }
     }
     if (cssOut.includes('--evil-external-key') || cssOut.includes('display: none')) {
       errors.push('tokenEngine 未能拦截非法外部 Token 键名');
+    }
+
+    // 3e. Verify light-skin rice-paper preservation (ink-jade) & clean shell-attr teardown on clear()
+    const inkSkin = JSON.parse(
+      fs.readFileSync(path.join(SKINS_SRC_DIR, '05-ink-jade', 'skin.json'), 'utf8')
+    );
+    te.apply(inkSkin, inkSkin.defaults);
+    const inkCssOut = mockStyle.textContent || '';
+    if (!inkCssOut.includes('#f7f6f1')) {
+      errors.push('浅色皮肤 ink-jade 宣纸底色 (#f7f6f1) 被意外扁平化覆盖');
+    }
+    let residualRemoved = false;
+    mockDoc.querySelectorAll = sel =>
+      sel === '[data-qw-shell-layer]'
+        ? [{ removeAttribute(a) { if (a === 'data-qw-shell-layer') residualRemoved = true; } }]
+        : [];
+    te.clear();
+    if (!residualRemoved) {
+      errors.push('tokenEngine.clear() 未兜底清理页面残留的 data-qw-shell-layer 属性');
     }
 
     // 4. Markdown fenced JSON paste tolerance

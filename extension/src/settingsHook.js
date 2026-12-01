@@ -18,9 +18,11 @@
   const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
   // Pure semantic Chinese UI landmarks inside Qianwen account / settings popovers
+  // (Strictly excludes Daily Composer overflow tool names like "录音纪要" / "语音输入法")
   const LOGOUT_LANDMARKS = new Set(['退出登录', '退出账号', '退出']);
   const SETTINGS_LANDMARKS = new Set([
     '退出登录',
+    '退出账号',
     '通用设置',
     '账号设置',
     '账户设置',
@@ -30,12 +32,6 @@
     '外观设置',
     '系统设置',
     '偏好设置',
-    '桌面工具',
-    '语音输入法',
-    '录音纪要',
-    '语音聊天',
-    '快捷键',
-    '网页浏览',
     '通用',
     '账号',
     '关于',
@@ -44,6 +40,7 @@
 
   const HIGH_CONFIDENCE_LANDMARKS = new Set([
     '退出登录',
+    '退出账号',
     '通用设置',
     '账号设置',
     '账户设置',
@@ -52,10 +49,7 @@
     '去设置',
     '外观设置',
     '系统设置',
-    '偏好设置',
-    '桌面工具',
-    '语音输入法',
-    '录音纪要'
+    '偏好设置'
   ]);
 
   const PALETTE_SVG =
@@ -93,6 +87,7 @@
       --pill-bg-hover: rgba(18, 25, 52, 0.94);
       --pill-border: rgba(229, 185, 105, 0.34);
       --pill-border-hover: rgba(229, 185, 105, 0.64);
+      --pill-hover-ring: rgba(229, 185, 105, 0.16);
       --pill-text: #f4f6ff;
       --pill-sub: #b9c5e2;
       --pill-accent: #e5b969;
@@ -153,7 +148,7 @@
       background: var(--pill-bg-hover);
       border-color: var(--pill-border-hover);
       transform: translateY(-1px);
-      box-shadow: 0 12px 28px rgba(3, 6, 18, 0.5), 0 0 0 1px rgba(229, 185, 105, 0.16);
+      box-shadow: 0 12px 28px rgba(3, 6, 18, 0.5), 0 0 0 1px var(--pill-hover-ring);
     }
 
     .qw-pill-btn:active {
@@ -430,10 +425,10 @@
     btn.setAttribute(MENU_ITEM_ATTR, '1');
     btn.setAttribute('role', 'menuitem');
 
-    // Mirror visual rhythm from native sibling item without touching any hashed class
+    // Mirror visual rhythm from native sibling item without touching any hashed class.
+    // NEVER bake computed RGB color inline — keep live CSS var so dark<->light switches stay readable!
     let fontSize = '13.5px';
     let fontFamily = 'inherit';
-    let color = 'inherit';
     let padLeft = '12px';
     let padRight = '12px';
     let borderRadius = '8px';
@@ -444,7 +439,6 @@
       if (cs) {
         if (cs.fontSize && cs.fontSize !== '0px') fontSize = cs.fontSize;
         if (cs.fontFamily) fontFamily = cs.fontFamily;
-        if (cs.color && cs.color !== 'rgba(0, 0, 0, 0)') color = cs.color;
         if (cs.paddingLeft) padLeft = cs.paddingLeft;
         if (cs.paddingRight) padRight = cs.paddingRight;
         if (cs.borderRadius && cs.borderRadius !== '0px') borderRadius = cs.borderRadius;
@@ -468,7 +462,7 @@
       `border-radius: ${borderRadius}`,
       `font-family: ${fontFamily}`,
       `font-size: ${fontSize}`,
-      `color: ${color}`,
+      'color: var(--ty-text-primary, inherit)',
       'font-weight: 500',
       'line-height: 1.35',
       'cursor: pointer',
@@ -493,7 +487,7 @@
     const kbdHint = document.createElement('span');
     kbdHint.textContent = IS_MAC ? '⌘⇧K' : 'Ctrl+Shift+K';
     kbdHint.style.cssText =
-      'font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:10.5px;opacity:0.55;margin-left:auto;padding-left:8px;white-space:nowrap;';
+      'font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:10.5px;color:var(--ty-text-caption, inherit);opacity:0.78;margin-left:auto;padding-left:8px;white-space:nowrap;';
 
     btn.appendChild(leftWrap);
     btn.appendChild(kbdHint);
@@ -528,6 +522,14 @@
 
   function inspectCandidateRoot(root) {
     if (!root || root.nodeType !== 1 || isOwnPluginNode(root)) return;
+    // Never inject into Daily Composer's "更多" overflow feature menu
+    if (
+      (root.getAttribute && root.getAttribute('data-overflow-placement') === 'menu') ||
+      (root.closest && root.closest('[data-overflow-placement="menu"]')) ||
+      (root.querySelector && root.querySelector('[data-overflow-placement="menu"]'))
+    ) {
+      return;
+    }
 
     // Scan compact text-bearing descendants for semantic landmarks
     const candidates = root.querySelectorAll('button, a, li, [role="menuitem"], [role="option"], [role="tab"], div, span');
@@ -540,6 +542,7 @@
     for (let i = 0; i < maxNodes; i++) {
       const el = candidates[i];
       if (!el || isOwnPluginNode(el)) continue;
+      if (el.closest && el.closest('[data-overflow-placement="menu"]')) continue;
       // Prefer leaf-ish nodes (0~2 child elements) so wrapper divs don't match concatenated text
       if (el.children.length > 2) continue;
 
@@ -564,12 +567,17 @@
 
     const listContainer = matchedRow.parentElement;
     if (!listContainer || listContainer === document.body || listContainer === document.documentElement) return;
+    if (listContainer.closest && listContainer.closest('[data-overflow-placement="menu"]')) return;
     if (containerAlreadyInjected(listContainer)) return;
 
-    // Verify list container geometry when layout is present (reject huge page wrappers)
+    // Verify list container geometry & vertical flow (reject huge page wrappers and horizontal flex rows)
     try {
       const rect = listContainer.getBoundingClientRect();
       if ((rect.width > 0 || rect.height > 0) && (rect.width > 480 || rect.height > 700)) {
+        return;
+      }
+      const lcs = window.getComputedStyle(listContainer);
+      if (lcs && (lcs.display === 'flex' || lcs.display === 'inline-flex') && lcs.flexDirection === 'row') {
         return;
       }
     } catch (_) {}
@@ -780,6 +788,14 @@
     applyPillPosition();
   }
 
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || '').trim().replace(/^#/, '');
+    const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean.slice(0, 6);
+    if (!/^[0-9a-f]{6}$/i.test(full)) return '';
+    const n = parseInt(full, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
   function sync() {
     if (!runtime) return;
     ensureEntryPillMounted();
@@ -800,7 +816,7 @@
         : (activeSkin && (activeSkin.baseGround || activeSkin.ground)) || 'dark';
       pillAnchor.classList.toggle('is-light', ground === 'light');
 
-      // Adapt accent color cleanly to active skin's tuning/tokens
+      // Adapt accent color & border tint cleanly to active skin's tuning/tokens
       let accent = '#e5b969';
       if (nativeActive) {
         accent = '#426eff';
@@ -812,6 +828,12 @@
           '#e5b969';
       }
       pillAnchor.style.setProperty('--pill-accent', accent);
+      const borderTint = hexToRgba(accent, ground === 'light' ? 0.28 : 0.36);
+      const borderHover = hexToRgba(accent, ground === 'light' ? 0.56 : 0.66);
+      const hoverRing = hexToRgba(accent, ground === 'light' ? 0.14 : 0.18);
+      if (borderTint) pillAnchor.style.setProperty('--pill-border', borderTint);
+      if (borderHover) pillAnchor.style.setProperty('--pill-border-hover', borderHover);
+      if (hoverRing) pillAnchor.style.setProperty('--pill-hover-ring', hoverRing);
     }
 
     if (pillLabelEl) {
