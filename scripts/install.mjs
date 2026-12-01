@@ -3,22 +3,26 @@
  * qwen-skin-plugin · Cross-Platform Upgrade-Safe Installer (macOS / Windows / Linux)
  *
  * Zero external dependencies. Runs identically on Darwin, Win32, and Linux:
- *   node scripts/install.mjs [--target <dir>] [--skip-build] [--no-launcher] [--json] [--uninstall]
+ *   node scripts/install.mjs [--target <dir>] [--rebuild] [--skip-build] [--no-launcher] [--launch] [--json] [--uninstall]
  *
- * Designed to be executed either directly by users OR automatically by Qianwen's
- * built-in Agent ("工作助理") when a user pastes this GitHub repository URL into chat.
+ * Architecture:
+ *   - Qianwen Desktop (Qianwen.app / Qianwen.exe): Zero-invasive Chromium CDP daemon
+ *     (`~/.qianwen-skins/cdp-daemon.mjs`), zero modification to Qianwen binaries/signatures.
+ *   - Chrome / Edge / Arc Web (`https://www.qianwen.com`): Standard MV3 Extension
+ *     (`~/.qianwen-skins/extension`).
  */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SOURCE_EXT_DIR = path.join(ROOT_DIR, 'extension');
+const SOURCE_DAEMON = path.join(ROOT_DIR, 'scripts', 'cdp-daemon.mjs');
 const BUILD_SCRIPT = path.join(ROOT_DIR, 'scripts', 'build-extension.mjs');
 
 const PLATFORM = process.platform; // 'darwin' | 'win32' | 'linux'
@@ -29,34 +33,46 @@ const DEFAULT_TARGET_DIR = path.join(DEFAULT_BASE_DIR, 'extension');
 function parseArgs(argv) {
   const opts = {
     target: DEFAULT_TARGET_DIR,
+    rebuild: false,
     skipBuild: false,
     createLauncher: true,
+    launchNow: false,
     json: false,
     uninstall: false,
     copyClipboard: true,
+    cdpPort: Number(process.env.QW_SKIN_CDP_PORT || 19222)
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--target' && argv[i + 1]) {
       opts.target = path.resolve(argv[++i]);
+    } else if (a === '--rebuild') {
+      opts.rebuild = true;
     } else if (a === '--skip-build') {
       opts.skipBuild = true;
     } else if (a === '--no-launcher') {
       opts.createLauncher = false;
+    } else if (a === '--launch') {
+      opts.launchNow = true;
     } else if (a === '--no-clipboard') {
       opts.copyClipboard = false;
     } else if (a === '--json') {
       opts.json = true;
     } else if (a === '--uninstall') {
       opts.uninstall = true;
+    } else if (a.startsWith('--port=')) {
+      opts.cdpPort = Number(a.slice(7)) || opts.cdpPort;
     } else if (a === '-h' || a === '--help') {
       console.log(`Usage: node scripts/install.mjs [options]
   --target <dir>   Install extension directory (default: ${DEFAULT_TARGET_DIR})
-  --skip-build     Skip running scripts/build-extension.mjs (use pre-built extension/)
-  --no-launcher    Skip creating OS-native 1-click --load-extension launcher
-  --no-clipboard   Skip copying target path to clipboard
+  --rebuild        Force rebuilding extension/ from skins/ before installing
+  --skip-build     Use pre-built extension/ directly (default when pre-built exists)
+  --no-launcher    Skip creating OS-native 1-click CDP skin launcher
+  --launch         Immediately start CDP skin daemon & relaunch Qianwen in skinned mode
+  --port=<num>     CDP port for Qianwen Desktop (default: 19222)
+  --no-clipboard   Skip copying extension path to clipboard
   --json           Emit machine-readable JSON summary (ideal for Qianwen / AI Agents)
-  --uninstall      Remove installed extension & launchers from target base dir`);
+  --uninstall      Remove installed extension, daemon & launchers`);
       process.exit(0);
     }
   }
@@ -67,7 +83,7 @@ function copyDirRecursive(src, dst) {
   fs.rmSync(dst, { recursive: true, force: true });
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db') continue;
+    if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db' || entry.name.startsWith('.tmp-')) continue;
     const sPath = path.join(src, entry.name);
     const dPath = path.join(dst, entry.name);
     if (entry.isDirectory()) {
@@ -80,23 +96,28 @@ function copyDirRecursive(src, dst) {
 
 function detectQianwenApp() {
   if (PLATFORM === 'darwin') {
-    const appPath = '/Applications/Qianwen.app';
-    const binPath = path.join(appPath, 'Contents', 'MacOS', 'Qianwen');
-    const verFile = path.join(appPath, 'Contents', 'Resources', 'VERSION');
-    if (fs.existsSync(binPath)) {
-      let version = null;
-      if (fs.existsSync(verFile)) {
-        const raw = fs.readFileSync(verFile, 'utf8');
-        const map = {};
-        for (const line of raw.split(/\r?\n/)) {
-          const m = /^([A-Z]+)=(\d+)$/.exec(line.trim());
-          if (m) map[m[1]] = m[2];
+    const appCandidates = [
+      '/Applications/Qianwen.app',
+      path.join(HOME_DIR, 'Applications', 'Qianwen.app')
+    ];
+    for (const appPath of appCandidates) {
+      const binPath = path.join(appPath, 'Contents', 'MacOS', 'Qianwen');
+      const verFile = path.join(appPath, 'Contents', 'Resources', 'VERSION');
+      if (fs.existsSync(binPath)) {
+        let version = null;
+        if (fs.existsSync(verFile)) {
+          const raw = fs.readFileSync(verFile, 'utf8');
+          const map = {};
+          for (const line of raw.split(/\r?\n/)) {
+            const m = /^([A-Z]+)=(\d+)$/.exec(line.trim());
+            if (m) map[m[1]] = m[2];
+          }
+          if (map.MAJOR) version = `${map.MAJOR}.${map.MINOR || 0}.${map.BUILD || 0}.${map.PATCH || 0}`;
         }
-        if (map.MAJOR) version = `${map.MAJOR}.${map.MINOR || 0}.${map.BUILD || 0}.${map.PATCH || 0}`;
+        return { found: true, platform: 'macos', appPath, binPath, version };
       }
-      return { found: true, platform: 'macos', appPath, binPath, version };
     }
-    return { found: false, platform: 'macos', appPath, binPath: null, version: null };
+    return { found: false, platform: 'macos', appPath: '/Applications/Qianwen.app', binPath: null, version: null };
   }
 
   if (PLATFORM === 'win32') {
@@ -104,13 +125,13 @@ function detectQianwenApp() {
     const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
     const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
     const candidates = [
-      path.join(localAppData, 'Programs', 'Qianwen', 'Qianwen.exe'),
       path.join(localAppData, 'Qianwen', 'Application', 'Qianwen.exe'),
+      path.join(localAppData, 'Programs', 'Qianwen', 'Qianwen.exe'),
       path.join(localAppData, 'Qianwen', 'Qianwen.exe'),
       path.join(programFiles, 'Qianwen', 'Application', 'Qianwen.exe'),
       path.join(programFiles, 'Qianwen', 'Qianwen.exe'),
       path.join(programFilesX86, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(programFilesX86, 'Qianwen', 'Qianwen.exe'),
+      path.join(programFilesX86, 'Qianwen', 'Qianwen.exe')
     ];
     for (const c of candidates) {
       if (fs.existsSync(c)) {
@@ -120,13 +141,12 @@ function detectQianwenApp() {
     return { found: false, platform: 'windows', appPath: null, binPath: null, version: null };
   }
 
-  // Linux
   const linuxCandidates = [
-    '/usr/bin/qianwen',
-    '/usr/local/bin/qianwen',
     '/opt/Qianwen/qianwen',
     '/opt/qianwen/qianwen',
-    path.join(HOME_DIR, '.local', 'bin', 'qianwen'),
+    '/usr/bin/qianwen',
+    '/usr/local/bin/qianwen',
+    path.join(HOME_DIR, '.local', 'bin', 'qianwen')
   ];
   for (const c of linuxCandidates) {
     if (fs.existsSync(c)) {
@@ -143,14 +163,21 @@ function tryCopyToClipboard(text) {
       return r.status === 0;
     }
     if (PLATFORM === 'win32') {
-      const r = spawnSync('clip', [], { input: text, encoding: 'utf8', timeout: 2000, shell: true });
-      return r.status === 0;
+      // Use PowerShell Set-Clipboard via env var to preserve Unicode/Chinese paths safely
+      const r = spawnSync(
+        'powershell',
+        ['-NoProfile', '-Command', 'Set-Clipboard -Value $env:QW_CLIP_TEXT'],
+        { env: { ...process.env, QW_CLIP_TEXT: text }, timeout: 3000 }
+      );
+      if (r.status === 0) return true;
+      const bomBuf = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+      const r2 = spawnSync('clip', [], { input: bomBuf, timeout: 2000, shell: true });
+      return r2.status === 0;
     }
-    // Linux: try wl-copy, xclip, xsel
     for (const [cmd, args] of [
       ['wl-copy', []],
       ['xclip', ['-selection', 'clipboard']],
-      ['xsel', ['--clipboard', '--input']],
+      ['xsel', ['--clipboard', '--input']]
     ]) {
       const r = spawnSync(cmd, args, { input: text, encoding: 'utf8', timeout: 2000 });
       if (r.status === 0) return true;
@@ -161,55 +188,178 @@ function tryCopyToClipboard(text) {
   return false;
 }
 
-function createOsLauncher(targetExtDir, qianwenInfo) {
+function stopDaemonPidFile(pidFile) {
+  if (!fs.existsSync(pidFile)) return;
+  const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+  if (!pid || pid === process.pid) return;
+  try {
+    if (PLATFORM === 'win32') {
+      const out = execFileSync(
+        'powershell',
+        ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2500 }
+      );
+      if (/cdp-daemon\.mjs/i.test(out)) {
+        process.kill(pid, 'SIGTERM');
+      }
+    } else {
+      const out = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 2000
+      });
+      if (/cdp-daemon\.mjs/i.test(out)) {
+        process.kill(pid, 'SIGTERM');
+      }
+    }
+  } catch (_) {}
+}
+
+function formatNodeCommand(daemonTargetPath, cdpPort) {
+  const inPath = spawnSync(PLATFORM === 'win32' ? 'where' : 'which', ['node'], { stdio: 'ignore' }).status === 0;
+  const nodeCmd = inPath ? 'node' : `"${process.execPath}"`;
+  return `${nodeCmd} "${daemonTargetPath}" --status --port=${cdpPort}`;
+}
+
+function createOsLauncher(targetExtDir, daemonTargetPath, cdpPort) {
   const baseDir = path.dirname(targetExtDir);
   fs.mkdirSync(baseDir, { recursive: true });
+  const logFile = path.join(baseDir, 'cdp-daemon.log');
+  const statusCommand = formatNodeCommand(daemonTargetPath, cdpPort);
 
   if (PLATFORM === 'darwin') {
-    const bin = qianwenInfo.binPath || '/Applications/Qianwen.app/Contents/MacOS/Qianwen';
-    const launcherPath = path.join(baseDir, '启动千问-大小姐皮肤.command');
+    const launcherPath = path.join(baseDir, 'launch-qianwen-skin.command');
     const script = `#!/usr/bin/env bash
 set -euo pipefail
 EXT_DIR="${targetExtDir.replace(/"/g, '\\"')}"
-QW_BIN="${bin.replace(/"/g, '\\"')}"
-if [[ ! -x "$QW_BIN" ]]; then
-  echo "未找到千问桌面端：$QW_BIN"
+DAEMON_JS="${daemonTargetPath.replace(/"/g, '\\"')}"
+LOG_FILE="${logFile.replace(/"/g, '\\"')}"
+CDP_PORT="\${QW_SKIN_CDP_PORT:-${cdpPort}}"
+
+NODE_BIN="$(command -v node || true)"
+for cand in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/Library/Application Support/Qianwen/qwen-agent/resources/bins/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then
+    NODE_BIN="$cand"
+  fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+
+if [[ -z "$NODE_BIN" ]]; then
+  echo "✗ 未检测到 Node.js，请安装 Node.js (>= 18) 或启动一次千问工作助理。"
   exit 1
 fi
-echo "✦ 正在以「千问大小姐」皮肤模式启动千问..."
-nohup "$QW_BIN" --load-extension="$EXT_DIR" >/dev/null 2>&1 &
-disown || true
+
+echo "✦ 正在以零侵入 CDP 换肤模式启动千问桌面端 (port \${CDP_PORT})..."
+"$NODE_BIN" "$DAEMON_JS" --launch --daemonize --port="$CDP_PORT" --ext-dir="$EXT_DIR"
+
+for _ in $(seq 1 20); do
+  sleep 1
+  if "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT" >/dev/null 2>&1; then
+    "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT"
+    echo "✦ 换肤守护已在后台保活（退出千问会自动释放）。"
+    echo "✦ 快捷键：⌘⇧K 打开皮肤设置 | ⌘⇧0 一键回退原版 | Esc 跳过开场"
+    exit 0
+  fi
+done
+
+echo "⚠ 等待千问页面注入超时，请查看日志：\${LOG_FILE}"
+tail -n 25 "$LOG_FILE" || true
+exit 1
 `;
     fs.writeFileSync(launcherPath, script, { mode: 0o755 });
     return {
       launcherPath,
-      relaunchCommand: `"${bin}" --load-extension="${targetExtDir}"`,
+      relaunchCommand: `bash "${launcherPath}"`,
+      statusCommand
     };
   }
 
   if (PLATFORM === 'win32') {
-    const bin = qianwenInfo.binPath || '%LOCALAPPDATA%\\Programs\\Qianwen\\Qianwen.exe';
-    const launcherPath = path.join(baseDir, '启动千问-大小姐皮肤.bat');
-    const bat = `@echo off\r\nchcp 65001 >nul\r\nset "EXT_DIR=${targetExtDir}"\r\nset "QW_BIN=${bin}"\r\nif not exist "%QW_BIN%" (\r\n  echo 未自动定位到 Qianwen.exe，请在脚本中修改 QW_BIN 路径或通过 chrome://extensions 加载：%EXT_DIR%\r\n  pause\r\n  exit /b 1\r\n)\r\nstart "" "%QW_BIN%" --load-extension="%EXT_DIR%"\r\n`;
-    fs.writeFileSync(launcherPath, bat, 'utf8');
+    const launcherPath = path.join(baseDir, 'launch-qianwen-skin.bat');
+    const extFolderName = path.basename(targetExtDir);
+    // Pure ASCII + CRLF + NO BOM + %~dp0 relative resolution so ANY Chinese/Unicode/space Windows username works!
+    const bat = [
+      '@echo off',
+      'setlocal',
+      'set "BASE_DIR=%~dp0"',
+      'if "%BASE_DIR:~-1%"=="\\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+      `set "EXT_DIR=%BASE_DIR%\\${extFolderName}"`,
+      'set "DAEMON_JS=%BASE_DIR%\\cdp-daemon.mjs"',
+      'set "LOG_FILE=%BASE_DIR%\\cdp-daemon.log"',
+      `if "%QW_SKIN_CDP_PORT%"=="" set "QW_SKIN_CDP_PORT=${cdpPort}"`,
+      'set "NODE_BIN="',
+      'for /f "delims=" %%i in (\'where node 2^>nul\') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+      'if not defined NODE_BIN if exist "%ProgramFiles%\\nodejs\\node.exe" set "NODE_BIN=%ProgramFiles%\\nodejs\\node.exe"',
+      'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+      'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+      'if not defined NODE_BIN (',
+      '  echo [ERROR] Node.js not found. Please install Node.js 18+ or open Qianwen once.',
+      '  if /I not "%~1"=="--no-pause" pause',
+      '  exit /b 1',
+      ')',
+      'echo [Qwen Skin] Launching Qianwen Desktop in zero-invasive CDP skin mode (port %QW_SKIN_CDP_PORT%)...',
+      '"%NODE_BIN%" "%DAEMON_JS%" --launch --daemonize --port=%QW_SKIN_CDP_PORT% --ext-dir="%EXT_DIR%"',
+      'for /L %%i in (1,1,20) do (',
+      '  ping -n 2 127.0.0.1 >nul',
+      '  "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT% >nul 2>&1 && (',
+      '    "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT%',
+      '    echo [Qwen Skin] Ready! Shortcuts: Ctrl+Shift+K Settings ^| Ctrl+Shift+0 Revert ^| Esc Skip Intro',
+      '    exit /b 0',
+      '  )',
+      ')',
+      'echo [WARN] Timed out waiting for Qianwen injection. Check log: %LOG_FILE%',
+      'if /I not "%~1"=="--no-pause" pause',
+      'exit /b 1'
+    ].join('\r\n') + '\r\n';
+    fs.writeFileSync(launcherPath, bat, 'ascii');
     return {
       launcherPath,
-      relaunchCommand: `"${bin}" --load-extension="${targetExtDir}"`,
+      relaunchCommand: `cmd /c "${launcherPath}" --no-pause`,
+      statusCommand
     };
   }
 
-  // Linux
-  const bin = qianwenInfo.binPath || 'qianwen';
   const launcherPath = path.join(baseDir, 'launch-qianwen-skin.sh');
   const sh = `#!/usr/bin/env bash
 set -euo pipefail
 EXT_DIR="${targetExtDir.replace(/"/g, '\\"')}"
-exec "${bin}" --load-extension="$EXT_DIR" "$@"
+DAEMON_JS="${daemonTargetPath.replace(/"/g, '\\"')}"
+LOG_FILE="${logFile.replace(/"/g, '\\"')}"
+CDP_PORT="\${QW_SKIN_CDP_PORT:-${cdpPort}}"
+
+NODE_BIN="$(command -v node || true)"
+for cand in /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -z "$NODE_BIN" ]]; then
+  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 后重试（浏览器网页版可直接通过 chrome://extensions 加载）。" >&2
+  exit 1
+fi
+
+echo "✦ 正在以零侵入 CDP 换肤模式启动千问桌面端 (port \${CDP_PORT})..."
+"$NODE_BIN" "$DAEMON_JS" --launch --daemonize --port="$CDP_PORT" --ext-dir="$EXT_DIR"
+for _ in $(seq 1 20); do
+  sleep 1
+  if "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT" >/dev/null 2>&1; then
+    "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT"
+    exit 0
+  fi
+done
+tail -n 25 "$LOG_FILE" || true
+exit 1
 `;
   fs.writeFileSync(launcherPath, sh, { mode: 0o755 });
   return {
     launcherPath,
-    relaunchCommand: `"${bin}" --load-extension="${targetExtDir}"`,
+    relaunchCommand: `bash "${launcherPath}"`,
+    statusCommand
   };
 }
 
@@ -218,29 +368,49 @@ function main() {
   const baseDir = path.dirname(opts.target);
 
   if (opts.uninstall) {
+    stopDaemonPidFile(path.join(baseDir, 'cdp-daemon.pid'));
+    if (baseDir !== DEFAULT_BASE_DIR) {
+      stopDaemonPidFile(path.join(DEFAULT_BASE_DIR, 'cdp-daemon.pid'));
+    }
     fs.rmSync(opts.target, { recursive: true, force: true });
     for (const f of [
-      '启动千问-大小姐皮肤.command',
-      '启动千问-大小姐皮肤.bat',
+      'cdp-daemon.mjs',
+      'cdp-daemon.pid',
+      'cdp-daemon.log',
+      'daemon-state.json',
+      'launch-qianwen-skin.command',
+      'launch-qianwen-skin.bat',
       'launch-qianwen-skin.sh',
+      '启动千问-大小姐皮肤.command',
+      '启动千问-大小姐皮肤.bat'
     ]) {
       fs.rmSync(path.join(baseDir, f), { force: true });
     }
     if (opts.json) {
       console.log(JSON.stringify({ ok: true, action: 'uninstall', removed: opts.target }, null, 2));
     } else {
-      console.log(`✓ 已卸载千问皮肤扩展目录: ${opts.target}`);
+      console.log(`✓ 已卸载千问皮肤扩展与守护进程: ${baseDir}`);
     }
     return;
   }
 
-  // Step 1: Build if scripts/build-extension.mjs exists & not skipped
+  const hasPrebuilt =
+    fs.existsSync(path.join(SOURCE_EXT_DIR, 'manifest.json')) &&
+    fs.existsSync(path.join(SOURCE_EXT_DIR, 'skins', 'index.json'));
+
   let buildStatus = 'pre-built';
-  if (!opts.skipBuild && fs.existsSync(BUILD_SCRIPT) && fs.existsSync(path.join(ROOT_DIR, 'skins'))) {
+  // Only rebuild when explicitly requested (--rebuild) or pre-built extension/ is missing,
+  // so git pull updates on ~/.qianwen-skins/repo never hit dirty icon/manifest conflicts.
+  if (
+    !opts.skipBuild &&
+    (opts.rebuild || !hasPrebuilt) &&
+    fs.existsSync(BUILD_SCRIPT) &&
+    fs.existsSync(path.join(ROOT_DIR, 'skins'))
+  ) {
     try {
       execFileSync(process.execPath, [BUILD_SCRIPT], {
         cwd: ROOT_DIR,
-        stdio: opts.json ? 'pipe' : 'inherit',
+        stdio: opts.json ? 'pipe' : 'inherit'
       });
       buildStatus = 'rebuilt';
     } catch (err) {
@@ -254,11 +424,16 @@ function main() {
   if (!fs.existsSync(path.join(SOURCE_EXT_DIR, 'manifest.json'))) {
     throw new Error(`未找到可安装的扩展清单: ${path.join(SOURCE_EXT_DIR, 'manifest.json')}`);
   }
+  if (!fs.existsSync(SOURCE_DAEMON)) {
+    throw new Error(`未找到桌面端 CDP 注入守护脚本: ${SOURCE_DAEMON}`);
+  }
 
-  // Step 2: Copy cleanly to upgrade-safe user directory
   copyDirRecursive(SOURCE_EXT_DIR, opts.target);
+  fs.mkdirSync(baseDir, { recursive: true });
+  const daemonTarget = path.join(baseDir, 'cdp-daemon.mjs');
+  fs.copyFileSync(SOURCE_DAEMON, daemonTarget);
+  try { fs.chmodSync(daemonTarget, 0o755); } catch (_) {}
 
-  // Read bundled skin list
   let skins = [];
   const indexFile = path.join(opts.target, 'skins', 'index.json');
   if (fs.existsSync(indexFile)) {
@@ -270,35 +445,53 @@ function main() {
     }
   }
 
-  // Step 3: Detect Qianwen binary & create OS-native launcher
   const qianwen = detectQianwenApp();
-  const launcher = opts.createLauncher ? createOsLauncher(opts.target, qianwen) : null;
+  const launcher = opts.createLauncher ? createOsLauncher(opts.target, daemonTarget, opts.cdpPort) : null;
   const copiedToClipboard = opts.copyClipboard ? tryCopyToClipboard(opts.target) : false;
+
+  if (opts.launchNow && launcher) {
+    spawnSync(
+      process.execPath,
+      [daemonTarget, '--launch', '--daemonize', `--port=${opts.cdpPort}`, `--ext-dir=${opts.target}`],
+      { stdio: 'ignore' }
+    );
+  }
 
   const summary = {
     ok: true,
     platform: PLATFORM,
     buildStatus,
+    injectionMode: 'cdp-desktop + mv3-web',
+    cdpPort: opts.cdpPort,
+    nodePath: process.execPath,
+    nodeAvailable: true,
     extensionPath: opts.target,
+    daemonPath: daemonTarget,
     copiedToClipboard,
     skins,
     qianwen,
     launcherPath: launcher ? launcher.launcherPath : null,
     relaunchCommand: launcher ? launcher.relaunchCommand : null,
+    statusCommand: launcher ? launcher.statusCommand : null,
     activation: {
-      permanentRecommended: [
-        '在千问桌面端进入内置 AI浏览器，地址栏打开 chrome://extensions',
-        '打开右上角「开发者模式」开关',
-        `点击「加载已解压的扩展程序」，选择目录：${opts.target}`,
-        '返回千问对话页面刷新，即可触发全屏代码绘人开场动画（⌘⇧K / Ctrl+Shift+K 打开设置）',
-      ],
-      instantCliOption: launcher ? launcher.relaunchCommand : null,
+      qianwenDesktopRecommended: launcher
+        ? [
+            `直接双击或运行一键启动器：${launcher.launcherPath}`,
+            '启动器会自动以零侵入 CDP 换肤模式重启千问桌面端（不改动 Qianwen.app / Qianwen.exe 任何文件）并实时自检确认注入成功',
+            `自检命令：${launcher.statusCommand}`
+          ]
+        : [],
+      browserWebOption: [
+        'Chrome / Edge / Arc 打开 chrome://extensions → 开启「开发者模式」→ 加载已解压的扩展程序',
+        `选择目录：${opts.target}`,
+        '访问 https://www.qianwen.com 即可生效'
+      ]
     },
     shortcuts: {
       openSettings: PLATFORM === 'darwin' ? 'Cmd+Shift+K' : 'Ctrl+Shift+K',
       emergencyRevert: PLATFORM === 'darwin' ? 'Cmd+Shift+0' : 'Ctrl+Shift+0',
-      skipIntro: 'Esc',
-    },
+      skipIntro: 'Esc'
+    }
   };
 
   if (opts.json) {
@@ -310,28 +503,27 @@ function main() {
   console.log('');
   console.log(`✦ 千问大小姐换肤插件 · 跨平台安装完成 (${osLabel})`);
   console.log('──────────────────────────────────────────────────────────────');
-  console.log(`✓ 抗升级扩展目录: ${opts.target}${copiedToClipboard ? '  (已自动复制到剪贴板！)' : ''}`);
+  console.log(`✓ 皮肤运行时目录: ${opts.target}${copiedToClipboard ? '  (已自动复制到剪贴板)' : ''}`);
+  console.log(`✓ CDP 守护脚本  : ${daemonTarget}`);
   console.log(`✓ 已装载皮肤数量: ${skins.length} 套 (${skins.map(s => s.name).join('、') || '默认'})`);
   if (qianwen.found) {
-    console.log(`✓ 检测到千问客户端: ${qianwen.binPath}${qianwen.version ? ` (v${qianwen.version})` : ''}`);
+    console.log(`✓ 检测到千问桌面端: ${qianwen.binPath}${qianwen.version ? ` (v${qianwen.version})` : ''}`);
   } else {
     console.log('ℹ 未在默认路径检测到千问桌面端（同样完全支持 Chrome / Edge / Arc 千问网页版）');
   }
   if (launcher) {
-    console.log(`✓ 已生成一键启动器: ${launcher.launcherPath}`);
+    console.log(`✓ 一键启动器    : ${launcher.launcherPath}`);
   }
   console.log('');
-  console.log('【方式一 · 推荐永久生效（抗重启 & 抗升级）】');
-  console.log('  1. 在千问内打开「AI浏览器」，地址栏访问：chrome://extensions');
-  console.log('  2. 打开右上角「开发者模式」→ 点击「加载已解压的扩展程序」');
-  console.log(`  3. 粘贴并选择目录：${opts.target}`);
-  console.log('  4. 切回千问对话页刷新即刻生效！');
-  console.log('');
-  console.log('【方式二 · 免手点一键启动体验（--load-extension）】');
+  console.log('【千问桌面端立即生效（零修改 App · 自动自检）】');
   if (launcher) {
-    console.log(`  直接双击运行：${launcher.launcherPath}`);
-    console.log(`  或退出千问后执行：${launcher.relaunchCommand}`);
+    console.log(`  运行或双击：${launcher.launcherPath}`);
+    console.log(`  命令方式  ：${launcher.relaunchCommand}`);
+    console.log(`  核验注入  ：${launcher.statusCommand}`);
   }
+  console.log('');
+  console.log('【Chrome / Edge 千问网页版（https://www.qianwen.com）】');
+  console.log(`  chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → ${opts.target}`);
   console.log('');
   console.log(`常用快捷键：${summary.shortcuts.openSettings} 打开皮肤设置 | ${summary.shortcuts.emergencyRevert} 紧急回退原版 | Esc 跳过开场`);
 }

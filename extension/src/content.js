@@ -37,6 +37,22 @@
   const STORAGE = root.__QWEN_SKIN_STORAGE__;
   const TOKEN_ENGINE = root.__QWEN_SKIN_TOKEN_ENGINE__;
   const BACKDROP = root.__QWEN_SKIN_BACKDROP__;
+  const SKIN_PACK = root.__QWEN_SKIN_PACK__;
+  const CUSTOM_STORE = root.__QWEN_SKIN_CUSTOM_STORE__;
+
+  function isSettingsSurface() {
+    try {
+      if (root.__QWEN_SKIN_SURFACE__ === 'settings') return true;
+      if (typeof location !== 'undefined') {
+        const proto = String(location.protocol || '').toLowerCase();
+        const host = String(location.hostname || '').toLowerCase();
+        if (proto === 'chrome:' && host === 'qianwen-settings') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  const SETTINGS_SURFACE = isSettingsSurface();
 
   /* ---------------- Bundled Fallback Catalog ---------------- */
 
@@ -163,8 +179,20 @@
 
   /* ---------------- Runtime State ---------------- */
 
-  let catalog = [FALLBACK_SKIN_01, NATIVE_SKIN];
+  let builtinSkins = [FALLBACK_SKIN_01];
+  let customSkins = CUSTOM_STORE && !SETTINGS_SURFACE ? CUSTOM_STORE.loadCustomSkinsSync() : [];
+  let externalActiveSkin = (SETTINGS_SURFACE && root.__QWEN_SKIN_EXTERNAL_ACTIVE__) || null;
+  let catalog = [...builtinSkins, ...customSkins, NATIVE_SKIN];
   let defaultSkinId = 'porcelain-starlight';
+
+  function rebuildCatalog() {
+    const merged = [...builtinSkins, ...customSkins];
+    if (externalActiveSkin && externalActiveSkin.id && !merged.some(s => s.id === externalActiveSkin.id)) {
+      merged.push(externalActiveSkin);
+    }
+    catalog = [...merged, NATIVE_SKIN];
+  }
+  rebuildCatalog();
   let settings = STORAGE ? STORAGE.loadSettingsSync() : {
     enabled: true,
     activeSkinId: 'porcelain-starlight',
@@ -185,10 +213,26 @@
     if (!path || typeof path !== 'string') return '';
     const trimmed = path.trim();
     if (!trimmed) return '';
+    if (trimmed.startsWith('idb:')) {
+      if (CUSTOM_STORE && typeof CUSTOM_STORE.getCachedAssetUrl === 'function') {
+        return CUSTOM_STORE.getCachedAssetUrl(trimmed) || '';
+      }
+      return '';
+    }
     if (/^(https?:|data:|blob:|chrome-extension:|moz-extension:)/i.test(trimmed)) {
       return trimmed;
     }
     const clean = trimmed.replace(/^\.?\//, '');
+    if (
+      root.__QWEN_SKIN_DATA_URIS__ &&
+      typeof root.__QWEN_SKIN_DATA_URIS__[clean] === 'string' &&
+      root.__QWEN_SKIN_DATA_URIS__[clean]
+    ) {
+      return root.__QWEN_SKIN_DATA_URIS__[clean];
+    }
+    if (typeof root.__QWEN_SKIN_ASSET_BASE__ === 'string' && root.__QWEN_SKIN_ASSET_BASE__) {
+      return root.__QWEN_SKIN_ASSET_BASE__.replace(/\/+$/, '') + '/' + clean;
+    }
     try {
       if (
         typeof chrome !== 'undefined' &&
@@ -264,12 +308,12 @@
     const activeSkin = getActiveSkin();
     if (!settings.enabled || !activeSkin || activeSkin.id === 'native' || activeSkin.isNative) {
       if (TOKEN_ENGINE) TOKEN_ENGINE.clear();
-      if (BACKDROP) BACKDROP.disable();
+      if (BACKDROP && !SETTINGS_SURFACE) BACKDROP.disable();
       return;
     }
     const tuning = getEffectiveTuning(activeSkin);
     if (TOKEN_ENGINE) TOKEN_ENGINE.apply(activeSkin, tuning);
-    if (BACKDROP) BACKDROP.apply(activeSkin, tuning, settings, resolveAssetUrl);
+    if (BACKDROP && !SETTINGS_SURFACE) BACKDROP.apply(activeSkin, tuning, settings, resolveAssetUrl);
   }
 
   function showToast(message) {
@@ -318,18 +362,22 @@
 
   async function loadCatalog() {
     try {
-      const url = resolveAssetUrl('skins/index.json');
-      if (!url) return catalog;
-      const resp = await fetch(url);
-      if (!resp.ok) return catalog;
-      const data = await resp.json();
+      let data = root.__QWEN_SKIN_CATALOG__ || null;
+      if (!data) {
+        const url = resolveAssetUrl('skins/index.json');
+        if (!url) return catalog;
+        const resp = await fetch(url);
+        if (!resp.ok) return catalog;
+        data = await resp.json();
+      }
       if (data && Array.isArray(data.skins) && data.skins.length > 0) {
         const bundled = data.skins
           .filter(s => s && s.id && s.id !== 'native')
           .sort((a, b) => (a.order || 99) - (b.order || 99));
         if (bundled.length > 0) {
           defaultSkinId = data.defaultSkinId || bundled[0].id;
-          catalog = [...bundled, NATIVE_SKIN];
+          builtinSkins = bundled;
+          rebuildCatalog();
         }
       }
     } catch (_) {
@@ -429,12 +477,29 @@
     playIntro(skinId) {
       if (skinId === 'native') return;
       let target = skinId ? findSkinById(skinId) : getActiveSkin();
-      if (!target || target.id === 'native' || !target.intro) {
+      if (!target || target.id === 'native') {
         if (skinId) return;
-        // Fallback to first non-native skin with an intro when replaying while disabled/native.
         target = catalog.find(s => !s.isNative && s.intro) || null;
       }
-      if (!target || !target.intro || !BACKDROP) return;
+      if (!target || !BACKDROP) return;
+      if (!target.intro) {
+        const hasAnyPortrait =
+          target.assets &&
+          (target.assets.introPortrait || target.assets.mascotFullbody || target.assets.mascotChibi);
+        if (!hasAnyPortrait) {
+          showToast('当前自定义皮肤未配置开场动画立绘素材（可打包 introPortrait 后体验开场演出）');
+          return;
+        }
+        target = {
+          ...target,
+          intro: {
+            style: target.baseGround === 'light' ? 'milktea' : 'porcelain',
+            kicker: `QWEN SKIN · ${String(target.id || 'CUSTOM').toUpperCase()}`,
+            title: target.name || '自定义皮肤',
+            line: `「${target.name || '专属皮肤'} 已就绪，开始今天的创作吧！」`
+          }
+        };
+      }
       closeSettings();
       BACKDROP.playIntro(target, resolveAssetUrl);
     },
@@ -490,7 +555,8 @@
         badge: target.badge,
         baseGround: target.baseGround || 'dark',
         description: target.description || '',
-        assets: { ...(target.assets || {}) },
+        // Strip internal idb:/bundled paths so exported standalone skin.json can always be re-imported cleanly
+        assets: {},
         intro: target.intro ? { ...target.intro } : null,
         defaults: {
           ...(target.defaults || {}),
@@ -520,7 +586,141 @@
       return JSON.stringify(payload, null, 2);
     },
 
-    resolveAssetUrl
+    resolveAssetUrl,
+
+    getAuthoringPrompt(locale = 'zh') {
+      if (SKIN_PACK && typeof SKIN_PACK.buildExternalSkinAuthoringPrompt === 'function') {
+        return SKIN_PACK.buildExternalSkinAuthoringPrompt(locale);
+      }
+      return '';
+    },
+
+    async inspectSkinPack(input, filename = '') {
+      if (!SKIN_PACK || typeof SKIN_PACK.inspectSkinPack !== 'function') {
+        throw new Error('皮肤包解析模块未加载');
+      }
+      return SKIN_PACK.inspectSkinPack(input, filename);
+    },
+
+    async importSkinPack(inspectedOrInput, options = {}) {
+      if (!SKIN_PACK || !CUSTOM_STORE) {
+        throw new Error('自定义皮肤包存储模块未加载');
+      }
+      const isPreInspected = !!(inspectedOrInput && inspectedOrInput.manifest && inspectedOrInput.contrast);
+      const inspected = isPreInspected
+        ? inspectedOrInput
+        : await SKIN_PACK.inspectSkinPack(inspectedOrInput, options.filename || '');
+
+      try {
+        const reservedIds = [...builtinSkins.map(s => s.id), 'native', 'native-light'];
+        const saved = await CUSTOM_STORE.saveInspectedPack(inspected, {
+          name: options.name,
+          reservedIds
+        });
+
+        customSkins = [...customSkins.filter(s => s.id !== saved.id), saved];
+        rebuildCatalog();
+
+        if (options.activate !== false) {
+          await runtime.updateSettings({ enabled: true, activeSkinId: saved.id });
+        } else {
+          notifySubscribers();
+        }
+        return saved;
+      } finally {
+        if (!isPreInspected && inspected && inspected.previewWallpaperUrl) {
+          try {
+            URL.revokeObjectURL(inspected.previewWallpaperUrl);
+          } catch (_) {}
+        }
+      }
+    },
+
+    async deleteCustomSkin(skinId) {
+      if (!skinId || !CUSTOM_STORE) return false;
+      const target = customSkins.find(s => s.id === skinId);
+      if (!target) return false;
+      const delRes = await CUSTOM_STORE.deleteCustomSkin(skinId);
+      if (
+        delRes &&
+        Array.isArray(delRes.revokedUrls) &&
+        delRes.revokedUrls.length &&
+        root.IntroEngine &&
+        typeof root.IntroEngine.evictUrls === 'function'
+      ) {
+        root.IntroEngine.evictUrls(delRes.revokedUrls);
+      }
+      customSkins = customSkins.filter(s => s.id !== skinId);
+      rebuildCatalog();
+
+      const nextOverrides = { ...(settings.perSkinOverrides || {}) };
+      delete nextOverrides[skinId];
+      if (settings.activeSkinId === skinId) {
+        await runtime.updateSettings({
+          activeSkinId: defaultSkinId,
+          perSkinOverrides: nextOverrides
+        });
+      } else {
+        await runtime.updateSettings({ perSkinOverrides: nextOverrides });
+      }
+      return true;
+    },
+
+    async exportSkinPackZip(skinId) {
+      if (!SKIN_PACK || typeof SKIN_PACK.exportSkinToZip !== 'function') {
+        throw new Error('皮肤包导出模块未加载');
+      }
+      const target = (skinId ? findSkinById(skinId) : getActiveSkin()) || builtinSkins[0] || FALLBACK_SKIN_01;
+      const tuning = getEffectiveTuning(target);
+      const accent = tuning.accent || (target.tokens && target.tokens['--ty-theme-primary']) || '#e5b969';
+      const inverseInk =
+        TOKEN_ENGINE && TOKEN_ENGINE.colorUtils
+          ? TOKEN_ENGINE.colorUtils.pickInverseText(accent)
+          : '#101426';
+
+      const tunedSkin = {
+        ...target,
+        defaults: {
+          ...(target.defaults || {}),
+          wpOpacity: tuning.wpOpacity,
+          wpBlur: tuning.wpBlur,
+          surfaceOpacity: tuning.surfaceOpacity,
+          scrimOpacity: tuning.scrimOpacity,
+          wpPosX: tuning.wpPosX,
+          radiusStyle: tuning.radiusStyle,
+          mascotMode: tuning.mascotMode,
+          mascotOpacity: tuning.mascotOpacity,
+          particles: settings.particlesEnabled,
+          clickEffects: settings.clickEffects,
+          parallax: settings.parallaxEnabled
+        },
+        tokens: {
+          ...(target.tokens || {}),
+          '--ty-theme-primary': accent,
+          '--ty-color-primary': accent,
+          '--ty-background-button': accent,
+          '--ty-background-black-button': accent,
+          '--ty-text-on-inverse': inverseInk
+        }
+      };
+
+      return SKIN_PACK.exportSkinToZip(
+        tunedSkin,
+        resolveAssetUrl,
+        CUSTOM_STORE ? CUSTOM_STORE.getAssetBlob : null
+      );
+    },
+
+    applyExternalSettings(nextRaw, nextCustomActive) {
+      if (nextCustomActive !== undefined) {
+        externalActiveSkin = nextCustomActive || null;
+        rebuildCatalog();
+      }
+      applyExternalSettings(nextRaw);
+    },
+    isSettingsSurface() {
+      return SETTINGS_SURFACE;
+    }
   };
 
   root.__QWEN_SKIN_RUNTIME__ = runtime;
@@ -529,8 +729,44 @@
 
   function applyExternalSettings(nextRaw) {
     settings = STORAGE ? STORAGE.normalizeSettings(nextRaw) : cloneSettings(nextRaw);
+    if (
+      !SETTINGS_SURFACE &&
+      CUSTOM_STORE &&
+      typeof CUSTOM_STORE.loadAllCustomSkins === 'function' &&
+      settings.activeSkinId &&
+      settings.activeSkinId !== 'native' &&
+      !findSkinById(settings.activeSkinId)
+    ) {
+      CUSTOM_STORE.loadAllCustomSkins()
+        .then(loaded => {
+          customSkins = Array.isArray(loaded) ? loaded : [];
+          rebuildCatalog();
+          applyCurrentState();
+          notifySubscribers();
+        })
+        .catch(() => {
+          applyCurrentState();
+          notifySubscribers();
+        });
+      return;
+    }
     applyCurrentState();
     notifySubscribers();
+  }
+
+  // Cross-tab custom skin catalog sync via localStorage mirror event
+  if (!SETTINGS_SURFACE && typeof window !== 'undefined' && CUSTOM_STORE && CUSTOM_STORE.MIRROR_KEY) {
+    window.addEventListener('storage', e => {
+      if (!e || e.key !== CUSTOM_STORE.MIRROR_KEY) return;
+      CUSTOM_STORE.loadAllCustomSkins()
+        .then(loaded => {
+          customSkins = Array.isArray(loaded) ? loaded : [];
+          rebuildCatalog();
+          applyCurrentState();
+          notifySubscribers();
+        })
+        .catch(() => {});
+    });
   }
 
   if (STORAGE && typeof STORAGE.onStorageChanged === 'function') {
@@ -594,20 +830,24 @@
     });
   }
 
-  // Global keyboard shortcuts: ⌘⇧K / Ctrl+Shift+K (toggle settings), ⌘⇧0 / Ctrl+Shift+0 (emergency disable)
-  if (typeof window !== 'undefined') {
+  // Global keyboard shortcuts (single authoritative handler):
+  // ⌘⇧K / Ctrl+Shift+K (toggle settings), ⌘⇧0 / Ctrl+Shift+0 (emergency disable)
+  // Skipped on standalone chrome://qianwen-settings/ window to avoid desyncing from main window.
+  if (!SETTINGS_SURFACE && typeof window !== 'undefined') {
     window.addEventListener(
       'keydown',
       e => {
+        if (e.defaultPrevented) return;
         if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
         const key = String(e.key || '').toLowerCase();
-        if (key === 'k') {
+        const code = String(e.code || '');
+        if (key === 'k' || code === 'KeyK') {
           e.preventDefault();
-          e.stopPropagation();
+          e.stopImmediatePropagation();
           runtime.toggleSettings();
-        } else if (key === '0' || e.code === 'Digit0') {
+        } else if (key === '0' || key === ')' || code === 'Digit0') {
           e.preventDefault();
-          e.stopPropagation();
+          e.stopImmediatePropagation();
           runtime.emergencyDisable();
         }
       },
@@ -618,6 +858,8 @@
   /* ---------------- Boot Sequence ---------------- */
 
   function mountUiModules() {
+    if (SETTINGS_SURFACE) return;
+
     const panel = root.__QWEN_SKIN_SETTINGS_PANEL__;
     if (panel) {
       if (typeof panel.mount === 'function') panel.mount(runtime);
@@ -632,14 +874,30 @@
   }
 
   async function boot() {
+    if (root.__QWEN_SKIN_INITIAL_SETTINGS__ && typeof root.__QWEN_SKIN_INITIAL_SETTINGS__ === 'object') {
+      settings = STORAGE
+        ? STORAGE.normalizeSettings(root.__QWEN_SKIN_INITIAL_SETTINGS__)
+        : cloneSettings(root.__QWEN_SKIN_INITIAL_SETTINGS__);
+    }
+
     // Immediate zero-latency pass from localStorage mirror (anti-FOUC)
     applyCurrentState();
 
-    // Load bundled catalog + authoritative chrome.storage.local settings
-    const [, loadedSettings] = await Promise.all([
+    // Load bundled catalog + IndexedDB custom skins + authoritative settings
+    const [, loadedCustom, loadedSettings] = await Promise.all([
       loadCatalog(),
-      STORAGE ? STORAGE.loadSettings() : Promise.resolve(settings)
+      !SETTINGS_SURFACE && CUSTOM_STORE ? CUSTOM_STORE.loadAllCustomSkins() : Promise.resolve([]),
+      root.__QWEN_SKIN_INITIAL_SETTINGS__ && SETTINGS_SURFACE
+        ? Promise.resolve(settings)
+        : STORAGE
+          ? STORAGE.loadSettings()
+          : Promise.resolve(settings)
     ]);
+
+    if (!SETTINGS_SURFACE && Array.isArray(loadedCustom)) {
+      customSkins = loadedCustom;
+      rebuildCatalog();
+    }
 
     settings = loadedSettings;
 
@@ -652,9 +910,10 @@
     mountUiModules();
     notifySubscribers();
 
-    // Trigger fullscreen intro if eligible on boot
+    // Trigger fullscreen intro if eligible on boot (never inside standalone Settings window)
     const activeSkin = getActiveSkin();
     if (
+      !SETTINGS_SURFACE &&
       STORAGE &&
       STORAGE.shouldPlayIntroOnBoot(settings) &&
       activeSkin &&
@@ -666,5 +925,15 @@
     }
   }
 
-  boot();
+  if (typeof document !== 'undefined' && document.readyState === 'loading') {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        boot();
+      },
+      { once: true }
+    );
+  } else {
+    boot();
+  }
 })(globalThis);

@@ -3,16 +3,59 @@
 
 param(
   [string]$TargetDir = "$env:USERPROFILE\.qianwen-skins\extension",
+  [int]$CdpPort = 19222,
   [switch]$NoClipboard,
+  [switch]$NoLauncher,
+  [switch]$SkipBuild,
+  [switch]$Uninstall,
   [switch]$Json
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $SourceExt = Join-Path $RepoRoot "extension"
+$SourceDaemon = Join-Path $RepoRoot "scripts\cdp-daemon.mjs"
+$TargetDir = [System.IO.Path]::GetFullPath($TargetDir)
+$BaseDir = Split-Path -Parent $TargetDir
+$DefaultBaseDir = Join-Path $env:USERPROFILE ".qianwen-skins"
+
+function Stop-DaemonFromPidFile([string]$PidPath) {
+  if (-not (Test-Path $PidPath)) { return }
+  try {
+    $pidNum = [int](Get-Content -Path $PidPath -Raw).Trim()
+    if ($pidNum -gt 0) {
+      $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$pidNum" -ErrorAction SilentlyContinue
+      if ($proc -and $proc.CommandLine -match "cdp-daemon\.mjs") {
+        Stop-Process -Id $pidNum -Force -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {}
+}
+
+if ($Uninstall) {
+  Stop-DaemonFromPidFile (Join-Path $BaseDir "cdp-daemon.pid")
+  if ($BaseDir -ne $DefaultBaseDir) {
+    Stop-DaemonFromPidFile (Join-Path $DefaultBaseDir "cdp-daemon.pid")
+  }
+  if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
+  foreach ($f in @("cdp-daemon.mjs", "cdp-daemon.pid", "cdp-daemon.log", "daemon-state.json", "launch-qianwen-skin.bat")) {
+    $p = Join-Path $BaseDir $f
+    if (Test-Path $p) { Remove-Item -Force $p }
+  }
+  if ($Json) {
+    @{ ok = $true; action = "uninstall"; removed = $TargetDir } | ConvertTo-Json -Depth 3
+  } else {
+    Write-Host "✓ 已卸载千问皮肤扩展与守护进程: $BaseDir" -ForegroundColor Green
+  }
+  exit 0
+}
 
 if (-not (Test-Path (Join-Path $SourceExt "manifest.json"))) {
   Write-Error "未找到扩展目录: $SourceExt"
+  exit 1
+}
+if (-not (Test-Path $SourceDaemon)) {
+  Write-Error "未找到 CDP 守护脚本: $SourceDaemon"
   exit 1
 }
 
@@ -22,14 +65,18 @@ if (Test-Path $TargetDir) {
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 Copy-Item -Path (Join-Path $SourceExt "*") -Destination $TargetDir -Recurse -Force
 
-# Detect Qianwen.exe on Windows
+$DaemonDst = Join-Path $BaseDir "cdp-daemon.mjs"
+$LogFile = Join-Path $BaseDir "cdp-daemon.log"
+Copy-Item -Path $SourceDaemon -Destination $DaemonDst -Force
+
 $Candidates = @(
-  "$env:LOCALAPPDATA\Programs\Qianwen\Qianwen.exe",
   "$env:LOCALAPPDATA\Qianwen\Application\Qianwen.exe",
+  "$env:LOCALAPPDATA\Programs\Qianwen\Qianwen.exe",
   "$env:LOCALAPPDATA\Qianwen\Qianwen.exe",
   "$env:ProgramFiles\Qianwen\Application\Qianwen.exe",
   "$env:ProgramFiles\Qianwen\Qianwen.exe",
-  "${env:ProgramFiles(x86)}\Qianwen\Application\Qianwen.exe"
+  "${env:ProgramFiles(x86)}\Qianwen\Application\Qianwen.exe",
+  "${env:ProgramFiles(x86)}\Qianwen\Qianwen.exe"
 )
 $QianwenExe = $null
 foreach ($c in $Candidates) {
@@ -39,11 +86,65 @@ foreach ($c in $Candidates) {
   }
 }
 
-$BaseDir = Split-Path -Parent $TargetDir
-$BatPath = Join-Path $BaseDir "启动千问-大小姐皮肤.bat"
-$ExeForBat = if ($QianwenExe) { $QianwenExe } else { "%LOCALAPPDATA%\Programs\Qianwen\Qianwen.exe" }
-$BatContent = "@echo off`r`nchcp 65001 >nul`r`nstart `"`" `"$ExeForBat`" --load-extension=`"$TargetDir`"`r`n"
-Set-Content -Path $BatPath -Value $BatContent -Encoding UTF8
+$NodeBin = $null
+$NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($NodeCmd -and $NodeCmd.Source) {
+  $NodeBin = $NodeCmd.Source
+} else {
+  foreach ($nc in @(
+    "$env:ProgramFiles\nodejs\node.exe",
+    "$env:LOCALAPPDATA\Qianwen\qwen-agent\resources\bins\node.exe",
+    "$env:APPDATA\Qianwen\qwen-agent\resources\bins\node.exe"
+  )) {
+    if ($nc -and (Test-Path $nc)) { $NodeBin = $nc; break }
+  }
+}
+
+$BatPath = $null
+$RelaunchCmd = $null
+$StatusCmd = if ($NodeCmd) { "node `"$DaemonDst`" --status --port=$CdpPort" } elseif ($NodeBin) { "`"$NodeBin`" `"$DaemonDst`" --status --port=$CdpPort" } else { "node `"$DaemonDst`" --status --port=$CdpPort" }
+
+if (-not $NoLauncher) {
+  $BatPath = Join-Path $BaseDir "launch-qianwen-skin.bat"
+  $ExtFolderName = Split-Path -Leaf $TargetDir
+  # Pure ASCII + CRLF + NO BOM + %~dp0 dynamic resolution so ANY Chinese/Unicode/space Windows username works!
+  $BatLines = @(
+    '@echo off',
+    'setlocal',
+    'set "BASE_DIR=%~dp0"',
+    'if "%BASE_DIR:~-1%"=="\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+    "set `"EXT_DIR=%BASE_DIR%\$ExtFolderName`"",
+    'set "DAEMON_JS=%BASE_DIR%\cdp-daemon.mjs"',
+    'set "LOG_FILE=%BASE_DIR%\cdp-daemon.log"',
+    "if `"%QW_SKIN_CDP_PORT%`"==`"`" set `"QW_SKIN_CDP_PORT=$CdpPort`"",
+    'set "NODE_BIN="',
+    'for /f "delims=" %%i in (''where node 2^>nul'') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+    'if not defined NODE_BIN if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_BIN=%ProgramFiles%\nodejs\node.exe"',
+    'if not defined NODE_BIN if exist "%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
+    'if not defined NODE_BIN if exist "%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
+    'if not defined NODE_BIN (',
+    '  echo [ERROR] Node.js not found. Please install Node.js 18+ or open Qianwen once.',
+    '  if /I not "%~1"=="--no-pause" pause',
+    '  exit /b 1',
+    ')',
+    'echo [Qwen Skin] Launching Qianwen Desktop in zero-invasive CDP skin mode (port %QW_SKIN_CDP_PORT%)...',
+    '"%NODE_BIN%" "%DAEMON_JS%" --launch --daemonize --port=%QW_SKIN_CDP_PORT% --ext-dir="%EXT_DIR%"',
+    'for /L %%i in (1,1,20) do (',
+    '  ping -n 2 127.0.0.1 >nul',
+    '  "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT% >nul 2>&1 && (',
+    '    "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT%',
+    '    echo [Qwen Skin] Ready! Shortcuts: Ctrl+Shift+K Settings ^| Ctrl+Shift+0 Revert ^| Esc Skip Intro',
+    '    exit /b 0',
+    '  )',
+    ')',
+    'echo [WARN] Timed out waiting for Qianwen injection. Check log: %LOG_FILE%',
+    'if /I not "%~1"=="--no-pause" pause',
+    'exit /b 1'
+  )
+  $BatText = ($BatLines -join "`r`n") + "`r`n"
+  [System.IO.File]::WriteAllText($BatPath, $BatText, [System.Text.ASCIIEncoding]::new())
+  $RelaunchCmd = "cmd /c `"$BatPath`" --no-pause"
+}
 
 $Copied = $false
 if (-not $NoClipboard) {
@@ -53,24 +154,39 @@ if (-not $NoClipboard) {
   } catch {}
 }
 
+$Warnings = @()
+if (-not $NodeBin) {
+  $Warnings += "未检测到 Node.js (>= 18)：Chrome/Edge 网页版可立即使用；千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。"
+}
+
 if ($Json) {
   @{
     ok = $true
     platform = "windows"
+    injectionMode = "cdp-desktop + mv3-web"
+    cdpPort = $CdpPort
+    nodeAvailable = [bool]$NodeBin
+    nodePath = $NodeBin
     extensionPath = $TargetDir
+    daemonPath = $DaemonDst
     copiedToClipboard = $Copied
     qianwenExe = $QianwenExe
     launcherPath = $BatPath
-    relaunchCommand = "`"$ExeForBat`" --load-extension=`"$TargetDir`""
+    relaunchCommand = $RelaunchCmd
+    statusCommand = $StatusCmd
+    warnings = $Warnings
   } | ConvertTo-Json -Depth 4
 } else {
   Write-Host ""
   Write-Host "✦ 千问大小姐换肤插件 · Windows 安装完成" -ForegroundColor Cyan
-  Write-Host "✓ 抗升级扩展目录: $TargetDir" -ForegroundColor Green
-  if ($Copied) { Write-Host "  (路径已自动复制到剪贴板，可直接 Ctrl+V 粘贴)" -ForegroundColor DarkGray }
-  Write-Host "✓ 一键启动脚本  : $BatPath" -ForegroundColor Green
+  Write-Host "✓ 皮肤运行时目录: $TargetDir" -ForegroundColor Green
+  Write-Host "✓ CDP 守护脚本  : $DaemonDst" -ForegroundColor Green
+  if ($BatPath) { Write-Host "✓ 一键启动脚本  : $BatPath" -ForegroundColor Green }
+  foreach ($w in $Warnings) { Write-Host "⚠ $w" -ForegroundColor Yellow }
   Write-Host ""
-  Write-Host "【方式一 · 永久生效】在千问 AI浏览器打开 chrome://extensions → 开启开发者模式 → 加载已解压的扩展程序 → 粘贴 $TargetDir"
-  Write-Host "【方式二 · 立即体验】退出千问后双击运行 $BatPath"
+  if ($BatPath) {
+    Write-Host "【千问桌面端立即生效】双击运行：$BatPath（会自动以零侵入 CDP 换肤模式启动并自检生效）"
+  }
+  Write-Host "【Chrome / Edge 网页版】chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → $TargetDir"
   Write-Host "快捷键：Ctrl+Shift+K 打开皮肤设置 | Ctrl+Shift+0 一键回退原版 | Esc 跳过开场"
 }

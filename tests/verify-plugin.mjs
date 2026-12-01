@@ -13,7 +13,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -527,6 +527,277 @@ function checkBundledSkinsIndex(sourceSkinIds) {
 }
 
 /* --------------------------------------------------------------------------
+ * Check 6: CDP Desktop Daemon syntax & bundle integrity
+ * -------------------------------------------------------------------------- */
+async function checkCdpDesktopDaemon() {
+  const daemonPath = path.join(ROOT, 'scripts', 'cdp-daemon.mjs');
+  const errors = [];
+  const details = [];
+
+  if (!fs.existsSync(daemonPath)) {
+    record('6. CDP 桌面端零侵入守护引擎校验', false, ['缺失 scripts/cdp-daemon.mjs']);
+    return;
+  }
+
+  try {
+    execFileSync(process.execPath, ['--check', daemonPath], { stdio: 'pipe' });
+  } catch (err) {
+    errors.push(`scripts/cdp-daemon.mjs 语法校验失败: ${(err.stderr || err.message || '').toString().trim()}`);
+  }
+
+  if (errors.length === 0) {
+    try {
+      const mod = await import(pathToFileURL(daemonPath).href);
+      if (typeof mod.buildInjectionBundle !== 'function') {
+        errors.push('cdp-daemon.mjs 未导出 buildInjectionBundle()');
+      } else {
+        const bundle = mod.buildInjectionBundle(EXT_DIR, 'http://127.0.0.1:19223/');
+        if (bundle.length < 20000) {
+          errors.push(`生成注入包异常过短 (${bundle.length} bytes)`);
+        }
+        if (!bundle.includes('__QWEN_SKIN_DATA_URIS__') || !bundle.includes('__QWEN_SKIN_CATALOG__')) {
+          errors.push('生成注入包缺少预载目录或内联资产映射');
+        }
+        // Syntax check the generated bundle itself!
+        new Function(bundle);
+        details.push(`cdp-daemon.mjs 语法通过，生成自包含 CDP 注入包 ${(bundle.length / 1024).toFixed(1)} KB（已通过 JS 语法解析与资产内联校验）`);
+      }
+    } catch (err) {
+      errors.push(`buildInjectionBundle 校验失败: ${err.message}`);
+    }
+  }
+
+  record('6. CDP 桌面端零侵入守护引擎校验', errors.length === 0, errors.length ? errors : details);
+}
+
+/* --------------------------------------------------------------------------
+ * Check 7: Portable `.qwskin.zip` codec, security guard & authoring prompt
+ * -------------------------------------------------------------------------- */
+async function checkSkinPackEngine() {
+  const errors = [];
+  const details = [];
+  const tokenEnginePath = path.join(EXT_SRC_DIR, 'tokenEngine.js');
+  const skinPackPath = path.join(EXT_SRC_DIR, 'skinPack.js');
+
+  if (!fs.existsSync(skinPackPath)) {
+    record('7. 便携皮肤包 (.qwskin.zip) 编解码与安全校验', false, ['缺失 extension/src/skinPack.js']);
+    return;
+  }
+
+  try {
+    const vm = await import('node:vm');
+    const sandbox = {
+      globalThis: null,
+      Uint8Array,
+      Uint32Array,
+      DataView,
+      TextEncoder,
+      TextDecoder,
+      Blob,
+      Response,
+      URL,
+      CompressionStream: globalThis.CompressionStream,
+      DecompressionStream: globalThis.DecompressionStream,
+      setTimeout: () => 0,
+      clearTimeout: () => {}
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync(tokenEnginePath, 'utf8'), sandbox);
+    vm.runInNewContext(fs.readFileSync(skinPackPath, 'utf8'), sandbox);
+
+    const pack = sandbox.__QWEN_SKIN_PACK__;
+    if (!pack) throw new Error('未挂载 __QWEN_SKIN_PACK__');
+
+    // 1. Authoring prompt sanity
+    const zhPrompt = pack.buildExternalSkinAuthoringPrompt('zh');
+    const enPrompt = pack.buildExternalSkinAuthoringPrompt('en');
+    if (!zhPrompt.includes('.qwskin.zip') || !zhPrompt.includes('skin.json') || !zhPrompt.includes('zip -r')) {
+      errors.push('中文外部 AI 制作提示词缺少关键打包契约');
+    }
+    if (!enPrompt.includes('.qwskin.zip') || !enPrompt.includes('skin.json')) {
+      errors.push('英文外部 AI 制作提示词缺少关键打包契约');
+    }
+
+    // 2. Build a realistic ZIP wrapped in a single folder + macOS __MACOSX junk + real PNG header
+    const minimalPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89
+    ]);
+    const sampleManifest = {
+      schemaVersion: 1,
+      id: 'test-diy-aurora',
+      name: '极光自定义皮肤',
+      baseGround: 'dark',
+      assets: { wallpaper: './assets/wallpaper.png' },
+      tokens: {
+        '--ty-theme-primary': '#5cd6d0',
+        '--ty-background-base': '#0a1220',
+        '--ty-background-pc-sidebar': '#070c16',
+        '--ty-background-card': '#122038',
+        '--ty-text-primary': '#f2f7ff',
+        '--ty-text-secondary': '#b8cce6',
+        '--ty-text-caption': '#8099ba'
+      }
+    };
+    const enc = new TextEncoder();
+    const zipBlob = await pack.buildZipArchive([
+      { name: 'my-folder/skin.json', bytes: enc.encode(JSON.stringify(sampleManifest)), compress: true },
+      { name: 'my-folder/assets/wallpaper.png', bytes: minimalPng, compress: false },
+      { name: '__MACOSX/my-folder/._skin.json', bytes: enc.encode('junk'), compress: false }
+    ]);
+
+    const inspected = await pack.inspectSkinPack(zipBlob, 'test-diy-aurora.qwskin.zip');
+    if (inspected.format !== 'zip') errors.push(`期望 format=zip，实际 ${inspected.format}`);
+    if (inspected.manifest.name !== '极光自定义皮肤') errors.push('ZIP 清单解析名称异常');
+    if (inspected.bundledAssets.length !== 1 || inspected.bundledAssets[0].mime !== 'image/png') {
+      errors.push('ZIP 内嵌图片魔数识别异常');
+    }
+    if (!inspected.contrast.passed) {
+      errors.push(`最小 Token 派生对比度未通过: ${JSON.stringify(inspected.contrast)}`);
+    }
+    if (inspected.previewWallpaperUrl) {
+      try { URL.revokeObjectURL(inspected.previewWallpaperUrl); } catch (_) {}
+    }
+
+    // 3. Reject disguised SVG / fake PNG & CSS injection
+    const fakePngZip = await pack.buildZipArchive([
+      { name: 'skin.json', bytes: enc.encode(JSON.stringify(sampleManifest)), compress: true },
+      { name: 'assets/wallpaper.png', bytes: enc.encode('<svg onload=alert(1)></svg>'), compress: false }
+    ]);
+    let blockedFakePng = false;
+    try {
+      await pack.inspectSkinPack(fakePngZip, 'evil.qwskin.zip');
+    } catch (_) {
+      blockedFakePng = true;
+    }
+    if (!blockedFakePng) errors.push('未能拦截伪装成 PNG 的 SVG/脚本素材');
+
+    let blockedCssInject = false;
+    try {
+      await pack.inspectSkinPack(JSON.stringify({
+        ...sampleManifest,
+        assets: {},
+        tokens: { ...sampleManifest.tokens, '--ty-theme-primary': '#fff; background: url(https://evil.test)' }
+      }));
+    } catch (_) {
+      blockedCssInject = true;
+    }
+    if (!blockedCssInject) errors.push('未能拦截含 url(/分号 的 CSS 注入 Token');
+
+    // 3b. Reject token KEY CSS injection & JSON Unicode escape bypass (\u0075rl()
+    let blockedKeyInject = false;
+    try {
+      await pack.inspectSkinPack(JSON.stringify({
+        ...sampleManifest,
+        assets: {},
+        tokens: {
+          ...sampleManifest.tokens,
+          '--ty-theme-primary: #fff; } body { display: none': '#fff'
+        }
+      }));
+    } catch (_) {
+      blockedKeyInject = true;
+    }
+    if (!blockedKeyInject) errors.push('未能拦截 Token 键名注入攻击');
+
+    let blockedUnicodeBypass = false;
+    try {
+      const unicodeEvilJson = JSON.stringify({
+        ...sampleManifest,
+        assets: {},
+        description: 'PLACEHOLDER'
+      }).replace('PLACEHOLDER', '\\u0075rl(https://evil.example/leak)');
+      await pack.inspectSkinPack(unicodeEvilJson);
+    } catch (_) {
+      blockedUnicodeBypass = true;
+    }
+    if (!blockedUnicodeBypass) errors.push('未能拦截 JSON Unicode 转义绕过 (\\u0075rl)');
+
+    // 3c. Reject unparseable color names & verify particleTheme rgba -> #RRGGBB normalization
+    let blockedBadColor = false;
+    try {
+      await pack.inspectSkinPack(JSON.stringify({
+        ...sampleManifest,
+        assets: {},
+        tokens: { ...sampleManifest.tokens, '--ty-text-primary': 'white' }
+      }));
+    } catch (_) {
+      blockedBadColor = true;
+    }
+    if (!blockedBadColor) errors.push('未能拦截非标准颜色名 Token (white)');
+
+    const rgbaParticleInspected = await pack.inspectSkinPack(JSON.stringify({
+      ...sampleManifest,
+      assets: {},
+      particleTheme: { type: 'pearls', colors: ['rgba(92, 214, 208, 0.8)', '#ff88cc'], count: 24 }
+    }));
+    if (
+      !rgbaParticleInspected.manifest.particleTheme.colors.every(c => /^#[0-9a-f]{6}$/i.test(c))
+    ) {
+      errors.push(`particleTheme.colors 未规范化为 #RRGGBB: ${JSON.stringify(rgbaParticleInspected.manifest.particleTheme.colors)}`);
+    }
+
+    // 3d. Verify tokenEngine preserves ALL 7 derived Qianwen namespaces while dropping malicious external keys
+    const mockStyle = { textContent: '', id: '', setAttribute() {} };
+    const mockDoc = {
+      documentElement: { setAttribute() {}, removeAttribute() {}, getAttribute() { return 'dark'; } },
+      head: { appendChild() {} },
+      body: null,
+      getElementById() { return mockStyle; },
+      createElement() { return mockStyle; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; }
+    };
+    sandbox.document = mockDoc;
+    const te = sandbox.__QWEN_SKIN_TOKEN_ENGINE__;
+    te.apply({
+      id: 'ns-test',
+      baseGround: 'dark',
+      tokens: {
+        ...sampleManifest.tokens,
+        '--evil-external-key': 'red',
+        '--ty-theme-primary; } body { display: none': '#fff'
+      },
+      defaults: { surfaceOpacity: 0.8, scrimOpacity: 0.7, radiusStyle: 'soft' }
+    }, { surfaceOpacity: 0.8, scrimOpacity: 0.7, radiusStyle: 'soft' });
+    const cssOut = mockStyle.textContent || '';
+    for (const requiredPrefix of [
+      '--ty-theme-primary:',
+      '--quark-pc-color-',
+      '--qwen-pc-color-',
+      '--color-Text_Black:',
+      '--ant-color-primary:',
+      '--workbench-question-background:',
+      '--chat-input-glow-'
+    ]) {
+      if (!cssOut.includes(requiredPrefix)) {
+        errors.push(`tokenEngine 输出 CSS 遗漏命名空间前缀: ${requiredPrefix}`);
+      }
+    }
+    if (cssOut.includes('--evil-external-key') || cssOut.includes('display: none')) {
+      errors.push('tokenEngine 未能拦截非法外部 Token 键名');
+    }
+
+    // 4. Markdown fenced JSON paste tolerance
+    const fenced = '```json\n' + JSON.stringify({ ...sampleManifest, assets: {} }) + '\n```';
+    const pastedInspected = await pack.inspectSkinPack(fenced, 'pasted.json');
+    if (pastedInspected.format !== 'json' || pastedInspected.manifest.id !== 'test-diy-aurora') {
+      errors.push('未能正确解析带 Markdown 围栏的粘贴 JSON');
+    }
+
+    if (errors.length === 0) {
+      details.push('ZIP 打包/套壳解包/__MACOSX 过滤、真实图片魔数、CSS 注入拦截、围栏 JSON 粘贴与 AI 提示词全部通过');
+    }
+  } catch (err) {
+    errors.push(`皮肤包引擎自测异常: ${err.message}`);
+  }
+
+  record('7. 便携皮肤包 (.qwskin.zip) 编解码与安全校验', errors.length === 0, errors.length ? errors : details);
+}
+
+/* --------------------------------------------------------------------------
  * Run all checks
  * -------------------------------------------------------------------------- */
 console.log('\n╔══════════════════════════════════════════════════════════════╗');
@@ -538,6 +809,8 @@ checkJsSyntax();
 const sourceIds = checkSourceSkins();
 checkAntiUpgradeRegression();
 checkBundledSkinsIndex(sourceIds);
+await checkCdpDesktopDaemon();
+await checkSkinPackEngine();
 
 const passed = results.filter(r => r.ok).length;
 const failed = results.length - passed;

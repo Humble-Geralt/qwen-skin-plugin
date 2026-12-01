@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
 qwen-skin-plugin · Cross-Platform Zero-Dependency Python Installer (macOS / Windows / Linux)
-Fallback twin of scripts/install.mjs for environments where Python 3 is available without Node.js.
+Deploys extension/ + cdp-daemon.mjs and generates OS-native CDP skin launchers.
 """
 
 import argparse
+import glob
 import json
 import os
 import platform
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -16,49 +18,82 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SOURCE_EXT_DIR = ROOT_DIR / "extension"
+SOURCE_DAEMON = ROOT_DIR / "scripts" / "cdp-daemon.mjs"
 SYSTEM = platform.system().lower()  # 'darwin' | 'windows' | 'linux'
 HOME = Path.home()
-DEFAULT_TARGET = HOME / ".qianwen-skins" / "extension"
+DEFAULT_BASE = HOME / ".qianwen-skins"
+DEFAULT_TARGET = DEFAULT_BASE / "extension"
 
 
 def copy_clean(src: Path, dst: Path) -> None:
     if dst.exists():
         shutil.rmtree(dst)
-    shutil.copytree(
-        src,
-        dst,
-        ignore=shutil.ignore_patterns(".DS_Store", "Thumbs.db"),
-    )
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".DS_Store", "Thumbs.db", ".tmp-*"))
+
+
+def find_node_bin() -> str:
+    found = shutil.which("node")
+    if found:
+        return found
+    if SYSTEM == "darwin":
+        cands = [
+            "/opt/homebrew/bin/node",
+            "/usr/local/bin/node",
+            str(HOME / ".volta/bin/node"),
+            str(HOME / "Library/Application Support/Qianwen/qwen-agent/resources/bins/node"),
+        ]
+        nvm_bins = sorted(glob.glob(str(HOME / ".nvm/versions/node/*/bin/node")))
+        if nvm_bins:
+            cands.append(nvm_bins[-1])
+    elif SYSTEM == "windows":
+        local_app = os.environ.get("LOCALAPPDATA", str(HOME / "AppData/Local"))
+        app_data = os.environ.get("APPDATA", str(HOME / "AppData/Roaming"))
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        cands = [
+            os.path.join(pf, "nodejs", "node.exe"),
+            os.path.join(local_app, "Qianwen", "qwen-agent", "resources", "bins", "node.exe"),
+            os.path.join(app_data, "Qianwen", "qwen-agent", "resources", "bins", "node.exe"),
+        ]
+    else:
+        cands = ["/usr/local/bin/node", "/usr/bin/node", str(HOME / ".volta/bin/node")]
+        nvm_bins = sorted(glob.glob(str(HOME / ".nvm/versions/node/*/bin/node")))
+        if nvm_bins:
+            cands.append(nvm_bins[-1])
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    return ""
 
 
 def detect_qianwen() -> dict:
     if SYSTEM == "darwin":
-        bin_path = Path("/Applications/Qianwen.app/Contents/MacOS/Qianwen")
-        return {
-            "found": bin_path.exists(),
-            "platform": "macos",
-            "binPath": str(bin_path) if bin_path.exists() else None,
-        }
+        for app_path in (Path("/Applications/Qianwen.app"), HOME / "Applications/Qianwen.app"):
+            bin_path = app_path / "Contents/MacOS/Qianwen"
+            if bin_path.exists():
+                return {"found": True, "platform": "macos", "binPath": str(bin_path)}
+        return {"found": False, "platform": "macos", "binPath": None}
     if SYSTEM == "windows":
         local_app = Path(os.environ.get("LOCALAPPDATA", str(HOME / "AppData/Local")))
         pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
         pf86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
         for c in [
-            local_app / "Programs/Qianwen/Qianwen.exe",
             local_app / "Qianwen/Application/Qianwen.exe",
+            local_app / "Programs/Qianwen/Qianwen.exe",
             local_app / "Qianwen/Qianwen.exe",
             pf / "Qianwen/Application/Qianwen.exe",
             pf / "Qianwen/Qianwen.exe",
             pf86 / "Qianwen/Application/Qianwen.exe",
+            pf86 / "Qianwen/Qianwen.exe",
         ]:
             if c.exists():
                 return {"found": True, "platform": "windows", "binPath": str(c)}
         return {"found": False, "platform": "windows", "binPath": None}
 
     for c in [
+        Path("/opt/Qianwen/qianwen"),
+        Path("/opt/qianwen/qianwen"),
         Path("/usr/bin/qianwen"),
         Path("/usr/local/bin/qianwen"),
-        Path("/opt/Qianwen/qianwen"),
         HOME / ".local/bin/qianwen",
     ]:
         if c.exists():
@@ -71,7 +106,16 @@ def copy_clipboard(text: str) -> bool:
         if SYSTEM == "darwin":
             return subprocess.run(["pbcopy"], input=text.encode(), timeout=2).returncode == 0
         if SYSTEM == "windows":
-            return subprocess.run(["clip"], input=text.encode("utf-16le"), timeout=2, shell=True).returncode == 0
+            env = {**os.environ, "QW_CLIP_TEXT": text}
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $env:QW_CLIP_TEXT"],
+                env=env,
+                timeout=3,
+            )
+            if r.returncode == 0:
+                return True
+            bom_bytes = b"\xff\xfe" + text.encode("utf-16le")
+            return subprocess.run(["clip"], input=bom_bytes, timeout=2, shell=True).returncode == 0
         for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
             if shutil.which(cmd[0]):
                 return subprocess.run(cmd, input=text.encode(), timeout=2).returncode == 0
@@ -80,87 +124,264 @@ def copy_clipboard(text: str) -> bool:
     return False
 
 
-def write_launcher(target: Path, qianwen: dict) -> tuple[str, str]:
+def stop_daemon_pid(pid_file: Path) -> None:
+    if not pid_file.exists():
+        return
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if pid <= 0 or pid == os.getpid():
+            return
+        if SYSTEM == "windows":
+            out = subprocess.check_output(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f'(Get-CimInstance Win32_Process -Filter "ProcessId={pid}").CommandLine',
+                ],
+                text=True,
+                timeout=3,
+                stderr=subprocess.DEVNULL,
+            )
+            if "cdp-daemon.mjs" in out.lower():
+                os.kill(pid, signal.SIGTERM)
+        else:
+            out = subprocess.check_output(
+                ["ps", "-p", str(pid), "-o", "command="],
+                text=True,
+                timeout=2,
+                stderr=subprocess.DEVNULL,
+            )
+            if "cdp-daemon.mjs" in out:
+                os.kill(pid, signal.SIGTERM)
+    except Exception:
+        pass
+
+
+def write_launcher(target: Path, daemon_path: Path, cdp_port: int, node_bin: str) -> tuple[str, str, str]:
     base = target.parent
     base.mkdir(parents=True, exist_ok=True)
+    log_file = base / "cdp-daemon.log"
+    node_cmd = "node" if shutil.which("node") else (f'"{node_bin}"' if node_bin else "node")
+    status_cmd = f'{node_cmd} "{daemon_path}" --status --port={cdp_port}'
+
     if SYSTEM == "darwin":
-        bin_str = qianwen["binPath"] or "/Applications/Qianwen.app/Contents/MacOS/Qianwen"
-        lp = base / "启动千问-大小姐皮肤.command"
+        lp = base / "launch-qianwen-skin.command"
         lp.write_text(
-            f'#!/usr/bin/env bash\nset -euo pipefail\nnohup "{bin_str}" --load-extension="{target}" >/dev/null 2>&1 &\ndisown || true\n',
+            f'''#!/usr/bin/env bash
+set -euo pipefail
+EXT_DIR="{target}"
+DAEMON_JS="{daemon_path}"
+LOG_FILE="{log_file}"
+CDP_PORT="${{QW_SKIN_CDP_PORT:-{cdp_port}}}"
+NODE_BIN="$(command -v node || true)"
+for cand in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/Library/Application Support/Qianwen/qwen-agent/resources/bins/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -z "$NODE_BIN" ]]; then echo "✗ 未检测到 Node.js (>= 18)"; exit 1; fi
+echo "✦ 正在以零侵入 CDP 换肤模式启动千问桌面端 (port ${{CDP_PORT}})..."
+"$NODE_BIN" "$DAEMON_JS" --launch --daemonize --port="$CDP_PORT" --ext-dir="$EXT_DIR"
+for _ in $(seq 1 20); do
+  sleep 1
+  if "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT" >/dev/null 2>&1; then
+    "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT"
+    exit 0
+  fi
+done
+tail -n 25 "$LOG_FILE" || true
+exit 1
+''',
             encoding="utf-8",
         )
         lp.chmod(lp.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        return str(lp), f'"{bin_str}" --load-extension="{target}"'
+        return str(lp), f'bash "{lp}"', status_cmd
 
     if SYSTEM == "windows":
-        bin_str = qianwen["binPath"] or r"%LOCALAPPDATA%\Programs\Qianwen\Qianwen.exe"
-        lp = base / "启动千问-大小姐皮肤.bat"
-        lp.write_text(
-            f'@echo off\r\nchcp 65001 >nul\r\nstart "" "{bin_str}" --load-extension="{target}"\r\n',
-            encoding="utf-8",
-        )
-        return str(lp), f'"{bin_str}" --load-extension="{target}"'
+        lp = base / "launch-qianwen-skin.bat"
+        ext_name = target.name
+        lines = [
+            "@echo off",
+            "setlocal",
+            'set "BASE_DIR=%~dp0"',
+            'if "%BASE_DIR:~-1%"=="\\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
+            f'set "EXT_DIR=%BASE_DIR%\\{ext_name}"',
+            'set "DAEMON_JS=%BASE_DIR%\\cdp-daemon.mjs"',
+            'set "LOG_FILE=%BASE_DIR%\\cdp-daemon.log"',
+            f'if "%QW_SKIN_CDP_PORT%"=="" set "QW_SKIN_CDP_PORT={cdp_port}"',
+            'set "NODE_BIN="',
+            'for /f "delims=" %%i in (\'where node 2^>nul\') do if not defined NODE_BIN set "NODE_BIN=%%i"',
+            'if not defined NODE_BIN if exist "%ProgramFiles%\\nodejs\\node.exe" set "NODE_BIN=%ProgramFiles%\\nodejs\\node.exe"',
+            'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+            'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
+            'if not defined NODE_BIN (',
+            '  echo [ERROR] Node.js not found. Please install Node.js 18+ or open Qianwen once.',
+            '  if /I not "%~1"=="--no-pause" pause',
+            '  exit /b 1',
+            ')',
+            'echo [Qwen Skin] Launching Qianwen Desktop in zero-invasive CDP skin mode (port %QW_SKIN_CDP_PORT%)...',
+            '"%NODE_BIN%" "%DAEMON_JS%" --launch --daemonize --port=%QW_SKIN_CDP_PORT% --ext-dir="%EXT_DIR%"',
+            'for /L %%i in (1,1,20) do (',
+            '  ping -n 2 127.0.0.1 >nul',
+            '  "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT% >nul 2>&1 && (',
+            '    "%NODE_BIN%" "%DAEMON_JS%" --status --port=%QW_SKIN_CDP_PORT%',
+            '    echo [Qwen Skin] Ready! Shortcuts: Ctrl+Shift+K Settings ^| Ctrl+Shift+0 Revert ^| Esc Skip Intro',
+            '    exit /b 0',
+            '  )',
+            ')',
+            'echo [WARN] Timed out waiting for Qianwen injection. Check log: %LOG_FILE%',
+            'if /I not "%~1"=="--no-pause" pause',
+            "exit /b 1",
+        ]
+        lp.write_bytes(("\r\n".join(lines) + "\r\n").encode("ascii", errors="replace"))
+        return str(lp), f'cmd /c "{lp}" --no-pause', status_cmd
 
-    bin_str = qianwen["binPath"] or "qianwen"
     lp = base / "launch-qianwen-skin.sh"
     lp.write_text(
-        f'#!/usr/bin/env bash\nset -euo pipefail\nexec "{bin_str}" --load-extension="{target}" "$@"\n',
+        f'''#!/usr/bin/env bash
+set -euo pipefail
+EXT_DIR="{target}"
+DAEMON_JS="{daemon_path}"
+LOG_FILE="{log_file}"
+CDP_PORT="${{QW_SKIN_CDP_PORT:-{cdp_port}}}"
+NODE_BIN="$(command -v node || true)"
+for cand in /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node"; do
+  if [[ -z "$NODE_BIN" && -x "$cand" ]]; then NODE_BIN="$cand"; fi
+done
+if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
+fi
+if [[ -z "$NODE_BIN" ]]; then
+  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 后重试（浏览器网页版可直接通过 chrome://extensions 加载）。" >&2
+  exit 1
+fi
+echo "✦ 正在以零侵入 CDP 换肤模式启动千问桌面端 (port ${{CDP_PORT}})..."
+"$NODE_BIN" "$DAEMON_JS" --launch --daemonize --port="$CDP_PORT" --ext-dir="$EXT_DIR"
+for _ in $(seq 1 20); do
+  sleep 1
+  if "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT" >/dev/null 2>&1; then
+    "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT"
+    exit 0
+  fi
+done
+tail -n 25 "$LOG_FILE" || true
+exit 1
+''',
         encoding="utf-8",
     )
     lp.chmod(lp.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return str(lp), f'"{bin_str}" --load-extension="{target}"'
+    return str(lp), f'bash "{lp}"', status_cmd
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cross-platform installer for qwen-skin-plugin")
     parser.add_argument("--target", default=str(DEFAULT_TARGET))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("QW_SKIN_CDP_PORT", "19222")))
+    parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--no-launcher", action="store_true")
+    parser.add_argument("--launch", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--no-clipboard", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
     args = parser.parse_args()
 
     target = Path(args.target).expanduser().resolve()
+    base = target.parent
     if args.uninstall:
+        stop_daemon_pid(base / "cdp-daemon.pid")
+        if base != DEFAULT_BASE:
+            stop_daemon_pid(DEFAULT_BASE / "cdp-daemon.pid")
         if target.exists():
             shutil.rmtree(target)
+        for fname in (
+            "cdp-daemon.mjs",
+            "cdp-daemon.pid",
+            "cdp-daemon.log",
+            "daemon-state.json",
+            "launch-qianwen-skin.command",
+            "launch-qianwen-skin.bat",
+            "launch-qianwen-skin.sh",
+            "启动千问-大小姐皮肤.command",
+            "启动千问-大小姐皮肤.bat",
+        ):
+            p = base / fname
+            if p.exists():
+                p.unlink()
         out = {"ok": True, "action": "uninstall", "removed": str(target)}
-        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else f"✓ 已卸载: {target}")
+        print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else f"✓ 已卸载: {base}")
         return
 
     manifest = SOURCE_EXT_DIR / "manifest.json"
-    if not manifest.exists():
-        print(f"错误：未找到 {manifest}", file=sys.stderr)
+    if not manifest.exists() or not SOURCE_DAEMON.exists():
+        print(f"错误：缺少扩展或守护脚本: {manifest}", file=sys.stderr)
         sys.exit(1)
 
     copy_clean(SOURCE_EXT_DIR, target)
+    base.mkdir(parents=True, exist_ok=True)
+    daemon_dst = base / "cdp-daemon.mjs"
+    shutil.copy2(SOURCE_DAEMON, daemon_dst)
+    try:
+        daemon_dst.chmod(daemon_dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    except Exception:
+        pass
+
     qianwen = detect_qianwen()
-    launcher_path, relaunch_cmd = write_launcher(target, qianwen)
+    node_bin = find_node_bin()
+    launcher_path = relaunch_cmd = status_cmd = None
+    if not args.no_launcher:
+        launcher_path, relaunch_cmd, status_cmd = write_launcher(target, daemon_dst, args.port, node_bin)
     copied = False if args.no_clipboard else copy_clipboard(str(target))
+
+    if args.launch and node_bin:
+        subprocess.run(
+            [node_bin, str(daemon_dst), "--launch", "--daemonize", f"--port={args.port}", f"--ext-dir={target}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     skins = []
     idx_file = target / "skins" / "index.json"
     if idx_file.exists():
         data = json.loads(idx_file.read_text(encoding="utf-8"))
-        skins = [{"id": s.get("id"), "name": s.get("name")} for s in data.get("skins", [])]
+        skins = [{"id": s.get("id"), "name": s.get("name"), "baseGround": s.get("baseGround")} for s in data.get("skins", [])]
+
+    warnings = []
+    if not node_bin:
+        warnings.append("未检测到 Node.js (>= 18)：Chrome/Edge 网页版可立即使用；千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。")
 
     summary = {
         "ok": True,
         "platform": SYSTEM,
+        "injectionMode": "cdp-desktop + mv3-web",
+        "cdpPort": args.port,
+        "nodeAvailable": bool(node_bin),
+        "nodePath": node_bin or None,
         "extensionPath": str(target),
+        "daemonPath": str(daemon_dst),
         "copiedToClipboard": copied,
         "skins": skins,
         "qianwen": qianwen,
         "launcherPath": launcher_path,
         "relaunchCommand": relaunch_cmd,
+        "statusCommand": status_cmd,
+        "warnings": warnings,
     }
 
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
-        print(f"✓ 千问大小姐换肤扩展已安装至: {target}" + (" (已复制到剪贴板)" if copied else ""))
-        print(f"✓ 一键启动器: {launcher_path}")
-        print(f"✓ 永久加载：千问 AI浏览器打开 chrome://extensions → 开启开发者模式 → 加载已解压的扩展程序 → 选择 {target}")
+        print(f"✓ 千问大小姐换肤运行时已安装至: {target}")
+        if launcher_path:
+            print(f"✓ CDP 桌面端一键启动器: {launcher_path}")
+        if status_cmd:
+            print(f"✓ 注入状态自检命令: {status_cmd}")
+        for w in warnings:
+            print(f"⚠ {w}")
 
 
 if __name__ == "__main__":

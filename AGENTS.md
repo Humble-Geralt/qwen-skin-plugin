@@ -6,10 +6,10 @@
 直接阅读并严格遵循根目录 [SKILL.md](./SKILL.md)：
 1. 将仓库拉取或解压到 `~/.qianwen-skins/repo`（Windows 为 `%USERPROFILE%\.qianwen-skins\repo`）。
 2. 执行 `node scripts/install.mjs --json`（或 `python3 scripts/install.py --json` / Windows `scripts/install.ps1 -Json`）。
-3. **严禁**修改 `/Applications/Qianwen.app` 或 `Qianwen.exe` 内部打包文件，严禁破坏浏览器扩展安全校验文件。
-4. 通过 `chrome://extensions`（永久保活）或生成的 `--load-extension` 启动器（免手点立即生效）激活 `~/.qianwen-skins/extension`。
+3. **严禁**修改 `/Applications/Qianwen.app` 或 `Qianwen.exe` 内部打包与签名文件。
+4. **千问桌面端**使用零侵入 CDP 引擎（`~/.qianwen-skins/cdp-daemon.mjs` 与纯英文一键启动器 `launch-qianwen-skin.command` / `.bat` / `.sh`）注入并调用 `node ~/.qianwen-skins/cdp-daemon.mjs --status --json` 核验真实 DOM 生效；**Chrome / Edge 网页版**通过 `chrome://extensions` 加载 `~/.qianwen-skins/extension`。
 
-## 如果你在开发新皮肤（第 2~6 套及后续扩展）
+## 如果你在开发新皮肤（第 7 套及后续扩展）
 1. 严格遵循 `docs/PLUGIN_CONTRACT.md` 声明式皮肤包格式，在 `skins/<nn>-<slug>/` 下新增 `skin.json` + `assets/`。
 2. 禁止在 `extension/src/` 中写任何 Webpack Hash 类名选择器，所有换肤仅覆盖 `@ali/qianwen-theme` 语义变量（`--ty-*`）。
-3. 运行 `node scripts/build-extension.mjs && node tests/verify-plugin.mjs` 确保 5/5 门禁通过（含 WCAG AA 对比度与零 Hash 回归检查）。
+3. 运行 `node scripts/build-extension.mjs && node tests/verify-plugin.mjs` 确保全部 7/7 质检门禁通过（含 WCAG AA 对比度、零 Hash 回归、CDP 引擎与便携皮肤包安全校验）。

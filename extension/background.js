@@ -86,7 +86,7 @@ if (chrome.runtime && chrome.runtime.onInstalled) {
 if (chrome.commands && chrome.commands.onCommand) {
   chrome.commands.onCommand.addListener(command => {
     if (command === 'open-skin-settings') {
-      sendToActiveTab({ type: 'QW_OPEN_SETTINGS', source: 'command' });
+      sendToActiveTab({ type: 'QW_TOGGLE_SETTINGS', source: 'command' });
     }
   });
 }

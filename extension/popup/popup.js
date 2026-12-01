@@ -53,6 +53,8 @@
     return `${num}${skin.name || skin.id}`;
   }
 
+  let liveActiveSkin = null;
+
   function render() {
     const banner = $('skinBanner');
     const statusLabel = $('statusLabel');
@@ -62,7 +64,10 @@
     const isNative = !settings.enabled || settings.activeSkinId === 'native';
     const active = isNative
       ? null
-      : catalog.find(s => s.id === settings.activeSkinId) || catalog[0] || FALLBACK_SKINS[0];
+      : (liveActiveSkin && liveActiveSkin.id === settings.activeSkinId ? liveActiveSkin : null) ||
+        catalog.find(s => s.id === settings.activeSkinId) ||
+        catalog[0] ||
+        FALLBACK_SKINS[0];
 
     banner.classList.toggle('is-native', isNative);
     statusLabel.textContent = isNative ? '已回退原版' : '当前启用皮肤';
@@ -149,8 +154,17 @@
   }
 
   async function init() {
-    const [, loaded] = await Promise.all([loadCatalog(), loadSettings()]);
+    const [, loaded, liveState] = await Promise.all([
+      loadCatalog(),
+      loadSettings(),
+      sendCommand({ type: 'QW_GET_STATE', source: 'popup' })
+    ]);
     settings = loaded;
+    const statePayload = liveState && liveState.ok ? (liveState.response || liveState) : null;
+    if (statePayload && statePayload.ok !== false) {
+      if (statePayload.settings) settings = { ...DEFAULT_SETTINGS, ...statePayload.settings };
+      if (statePayload.activeSkin) liveActiveSkin = statePayload.activeSkin;
+    }
     render();
 
     $('optEnabled').addEventListener('change', e => updateToggle('enabled', e.target.checked));

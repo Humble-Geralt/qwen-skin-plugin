@@ -28,7 +28,13 @@
     shield: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 15.8 5v4.6c0 3.5-2.4 6.1-5.8 7.3-3.4-1.2-5.8-3.8-5.8-7.3V5L10 2.8Z"/></svg>',
     layers: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m10 3.2 7 3.8-7 3.8-7-3.8 7-3.8Z"/><path d="m3 10.6 7 3.8 7-3.8M3 14.1 10 17.8l7-3.7"/></svg>',
     code: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m7 6.5-3.5 3.5L7 13.5M13 6.5l3.5 3.5-3.5 3.5M11.2 4.5 8.8 15.5"/></svg>',
-    power: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M10 3.2v6"/><path d="M6.2 5.7a5.8 5.8 0 1 0 7.6 0"/></svg>'
+    power: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M10 3.2v6"/><path d="M6.2 5.7a5.8 5.8 0 1 0 7.6 0"/></svg>',
+    copy: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5.2A1.7 1.7 0 0 0 11.3 3.5H5.2A1.7 1.7 0 0 0 3.5 5.2v6.1A1.7 1.7 0 0 0 5.2 13H7"/></svg>',
+    upload: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.4V4.8m0 0-3.2 3.2M10 4.8l3.2 3.2"/><path d="M4 13.8v1.4a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1.4"/></svg>',
+    trash: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 5.8h11.6M8.2 5.8V4.3c0-.5.4-.8.9-.8h1.8c.5 0 .9.3.9.8v1.5M6.2 5.8l.7 9.6c.1.7.6 1.2 1.3 1.2h3.6c.7 0 1.2-.5 1.3-1.2l.7-9.6"/></svg>',
+    pack: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.8 6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4L10 2.8Z"/><path d="m3.5 6.4 6.5 3.6 6.5-3.6M10 10v7.2"/></svg>',
+    warn: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17 15.8H3L10 3.4Z"/><path d="M10 8.2v3.6M10 13.9h.01"/></svg>',
+    image: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.2" r="1.2"/><path d="m17 13.2-3.6-3.4-4.2 4-2.2-2L3 15"/></svg>'
   };
 
   function escapeHtml(str) {
@@ -938,9 +944,9 @@
     }
 
     .qw-chip-gold {
-      background: rgba(229, 185, 105, 0.24);
-      border-color: rgba(229, 185, 105, 0.55);
-      color: #fae3b0;
+      background: rgba(22, 18, 12, 0.72);
+      border-color: rgba(243, 210, 143, 0.58);
+      color: #fce5b2;
     }
 
     .qw-active-pill {
@@ -1075,6 +1081,348 @@
       color: var(--text-3);
       background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    /* ================= DIY Custom Skin Pack Section ================= */
+    .qw-diy-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .qw-diy-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .qw-diy-guide {
+      margin: 0 0 12px;
+      padding: 10px 13px;
+      border-radius: 11px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-2);
+      background: rgba(229, 185, 105, 0.07);
+      border: 1px solid rgba(229, 185, 105, 0.2);
+    }
+
+    .qw-diy-guide strong {
+      color: var(--gold-bright);
+      font-weight: 600;
+    }
+
+    .qw-dropzone {
+      position: relative;
+      border-radius: 14px;
+      padding: 14px;
+      border: 1.5px dashed rgba(229, 185, 105, 0.26);
+      background: rgba(16, 22, 46, 0.34);
+      transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+    }
+
+    .qw-dropzone.is-dragover {
+      border-color: var(--gold-bright);
+      background: rgba(229, 185, 105, 0.12);
+      box-shadow: 0 0 0 3px rgba(229, 185, 105, 0.16);
+    }
+
+    .qw-dropzone-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 18px 12px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .qw-dropzone-empty strong {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+
+    .qw-dropzone-empty small {
+      font-size: 11.8px;
+      color: var(--text-3);
+      max-width: 440px;
+      line-height: 1.5;
+    }
+
+    .qw-paste-box {
+      display: none;
+      margin-bottom: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(10, 14, 30, 0.72);
+      border: 1px solid rgba(229, 185, 105, 0.24);
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .qw-paste-box.is-open {
+      display: flex;
+    }
+
+    .qw-paste-textarea {
+      width: 100%;
+      min-height: 104px;
+      resize: vertical;
+      border-radius: 9px;
+      padding: 9px 11px;
+      border: 1px solid rgba(196, 206, 232, 0.18);
+      background: rgba(8, 11, 24, 0.85);
+      color: var(--text-1);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      outline: none;
+    }
+
+    .qw-paste-textarea:focus {
+      border-color: var(--gold);
+    }
+
+    .qw-paste-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .qw-paste-hint {
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    .qw-skin-card-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .qw-skin-card-tools {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      z-index: 4;
+    }
+
+    .qw-card-tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(9, 13, 28, 0.82);
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .qw-card-tool-btn:hover {
+      background: rgba(24, 33, 68, 0.96);
+      color: var(--text-1);
+      border-color: rgba(229, 185, 105, 0.45);
+    }
+
+    .qw-card-tool-btn.is-danger:hover,
+    .qw-card-tool-btn.is-confirm {
+      background: rgba(242, 123, 134, 0.22);
+      color: #ffadb5;
+      border-color: rgba(242, 123, 134, 0.6);
+    }
+
+    /* ================= Import Preview Modal (Inside Shadow DOM) ================= */
+    .qw-import-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(5, 8, 20, 0.72);
+      backdrop-filter: blur(8px);
+    }
+
+    .qw-import-backdrop.is-open {
+      display: flex;
+    }
+
+    .qw-import-modal {
+      width: min(490px, 100%);
+      border-radius: 17px;
+      padding: 18px 20px;
+      background: linear-gradient(160deg, rgba(20, 27, 56, 0.98) 0%, rgba(11, 15, 34, 0.99) 100%);
+      border: 1px solid var(--gold-line-strong);
+      box-shadow: 0 28px 72px rgba(2, 4, 14, 0.84);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .qw-import-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .qw-import-head h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--text-1);
+    }
+
+    .qw-import-preview-card {
+      display: flex;
+      align-items: stretch;
+      gap: 13px;
+      padding: 12px;
+      border-radius: 13px;
+      background: rgba(10, 14, 30, 0.7);
+      border: 1px solid rgba(229, 185, 105, 0.18);
+    }
+
+    .qw-import-thumb {
+      position: relative;
+      width: 144px;
+      aspect-ratio: 16 / 10;
+      border-radius: 10px;
+      overflow: hidden;
+      flex: 0 0 auto;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: grid;
+      grid-template-columns: 28% 1fr;
+    }
+
+    .qw-import-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 82% 24%;
+    }
+
+    .qw-import-meta {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .qw-import-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .qw-import-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.8px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-2);
+    }
+
+    .qw-import-badge.is-pass {
+      background: rgba(92, 214, 166, 0.16);
+      color: #7ee8be;
+    }
+
+    .qw-import-badge.is-warn {
+      background: rgba(240, 178, 92, 0.18);
+      color: #f6c97c;
+    }
+
+    .qw-import-desc {
+      margin: 0;
+      font-size: 11.8px;
+      line-height: 1.48;
+      color: var(--text-2);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .qw-import-assets {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    .qw-import-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .qw-import-field label {
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-2);
+    }
+
+    .qw-import-input {
+      width: 100%;
+      height: 36px;
+      border-radius: 9px;
+      padding: 0 11px;
+      border: 1px solid rgba(229, 185, 105, 0.28);
+      background: rgba(8, 12, 26, 0.85);
+      color: var(--text-1);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .qw-import-input:focus {
+      border-color: var(--gold-bright);
+    }
+
+    .qw-import-warn-list {
+      margin: 0;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: rgba(240, 178, 92, 0.1);
+      border: 1px solid rgba(240, 178, 92, 0.26);
+      color: #f6c97c;
+      font-size: 11.5px;
+      line-height: 1.5;
+      list-style: none;
+    }
+
+    .qw-import-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 2px;
     }
 
     /* ================= Tab 2: Motion & Intro Hero ================= */
@@ -1634,10 +1982,54 @@
               <section class="qw-tab-pane is-active" data-pane="skins" aria-label="皮肤方案">
                 <div class="qw-sec">
                   <div class="qw-sec-head">
-                    <span class="qw-sec-title">已装载皮肤方案</span>
+                    <span class="qw-sec-title">官方内置皮肤方案（6 套全开）</span>
                     <span class="qw-sec-sub">点击卡片即刻切换，无需刷新页面</span>
                   </div>
                   <div class="qw-skin-grid" data-role="skin-grid"></div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-diy-bar">
+                    <div class="qw-sec-head" style="margin:0;">
+                      <span class="qw-sec-title">自定义与外部皮肤包（DIY）</span>
+                    </div>
+                    <div class="qw-diy-actions">
+                      <input type="file" accept=".zip,.json,application/zip,application/json" style="display:none" data-role="pack-file-input" />
+                      <button type="button" class="qw-btn qw-btn-gold-outline qw-btn-sm" data-action="copy-authoring-prompt">
+                        ${ICONS.copy}
+                        <span>复制 AI 制作提示词</span>
+                      </button>
+                      <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="trigger-import-pack">
+                        ${ICONS.upload}
+                        <span>导入皮肤包</span>
+                      </button>
+                      <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="toggle-paste-json">
+                        ${ICONS.code}
+                        <span>粘贴 JSON</span>
+                      </button>
+                    </div>
+                  </div>
+                  <p class="qw-diy-guide">
+                    <strong>零门槛制作专属皮肤：</strong>① 点「复制 AI 制作提示词」发给千问 / Claude Code / Codex / Antigravity 生成 <code>.qwskin.zip</code>（含壁纸与透明立绘）→ ② 直接拖入下方或点「导入皮肤包」预览配色对比度并一键启用。
+                  </p>
+                  <div class="qw-paste-box" data-role="paste-box">
+                    <textarea class="qw-paste-textarea" data-role="paste-textarea" placeholder="把 AI 输出的 skin.json 完整代码块粘贴到这里（自动忽略 \`\`\`json 围栏）..."></textarea>
+                    <div class="qw-paste-foot">
+                      <span class="qw-paste-hint">支持纯配色 JSON 预览导入；如需打包壁纸与立绘请使用 .qwskin.zip</span>
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="toggle-paste-json">取消</button>
+                        <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="inspect-pasted-json">解析并预览</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="qw-dropzone" data-role="pack-dropzone">
+                    <div class="qw-skin-grid" data-role="custom-skin-grid"></div>
+                    <div class="qw-dropzone-empty" data-role="custom-empty" data-action="trigger-import-pack">
+                      <span class="qw-future-icon" aria-hidden="true">${ICONS.pack}</span>
+                      <strong>拖拽 .qwskin.zip / skin.json 到此处，或点击选择文件导入</strong>
+                      <small>支持自带 16:9 壁纸、透明立绘与开场动画素材，导入前自动体检对比度与图片安全魔数，本地持久化保存。</small>
+                    </div>
+                  </div>
                 </div>
               </section>
 
@@ -1875,9 +2267,13 @@
                         ${ICONS.reset}
                         <span>恢复该皮肤默认参数</span>
                       </button>
-                      <button type="button" class="qw-btn qw-btn-gold-outline" data-action="export-skin">
+                      <button type="button" class="qw-btn qw-btn-ghost" data-action="export-skin">
                         ${ICONS.download}
-                        <span>导出当前 skin.json</span>
+                        <span>导出 skin.json</span>
+                      </button>
+                      <button type="button" class="qw-btn qw-btn-gold-outline" data-action="export-skin-zip">
+                        ${ICONS.pack}
+                        <span>打包导出 .qwskin.zip</span>
                       </button>
                     </div>
                   </div>
@@ -1981,6 +2377,31 @@
             </main>
           </div>
 
+          <!-- Import Preview & Rename Modal -->
+          <div class="qw-import-backdrop" data-role="import-backdrop" aria-hidden="true">
+            <div class="qw-import-modal" role="dialog" aria-modal="true" aria-label="预览并导入皮肤包">
+              <div class="qw-import-head">
+                <h3>预览并导入皮肤包</h3>
+                <button type="button" class="qw-close-btn" data-action="close-import-modal" aria-label="取消导入">
+                  ${ICONS.close}
+                </button>
+              </div>
+              <div class="qw-import-preview-card" data-role="import-preview-card"></div>
+              <ul class="qw-import-warn-list" data-role="import-warn-list" style="display:none;"></ul>
+              <div class="qw-import-field">
+                <label for="qw-import-name-input">皮肤显示名称（导入后可随时切换或删除）</label>
+                <input id="qw-import-name-input" type="text" class="qw-import-input" data-role="import-name-input" maxlength="40" placeholder="给这套皮肤起个名字..." />
+              </div>
+              <div class="qw-import-foot">
+                <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="close-import-modal">取消</button>
+                <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="confirm-import-pack" data-role="import-confirm-btn">
+                  ${ICONS.check}
+                  <span>确认导入并立即启用</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Inline Toast -->
           <div class="qw-toast" data-role="toast" role="status" aria-live="polite"></div>
         </div>
@@ -2000,6 +2421,10 @@
   let toastTimer = null;
   let prevFocusedEl = null;
   let pendingSliderFrames = Object.create(null);
+  let pendingImportPreview = null;
+  let isImportingPack = false;
+  let pendingDeleteId = '';
+  let pendingDeleteTimer = null;
 
   const refs = {};
 
@@ -2066,7 +2491,7 @@
 
   function triggerDownload(filename, content) {
     try {
-      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+      const blob = content instanceof Blob ? content : new Blob([content], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -2077,8 +2502,111 @@
       setTimeout(() => {
         a.remove();
         URL.revokeObjectURL(url);
-      }, 200);
+      }, 30000);
     } catch (_) {}
+  }
+
+  function formatSizeShort(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function closeImportModal() {
+    if (pendingImportPreview && pendingImportPreview.previewWallpaperUrl) {
+      try {
+        URL.revokeObjectURL(pendingImportPreview.previewWallpaperUrl);
+      } catch (_) {}
+    }
+    pendingImportPreview = null;
+    if (refs.importBackdrop) {
+      refs.importBackdrop.classList.remove('is-open');
+      refs.importBackdrop.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function openImportModal(inspected) {
+    closeImportModal();
+    pendingImportPreview = inspected;
+    if (!refs.importBackdrop || !refs.importPreviewCard) return;
+
+    const m = inspected.manifest;
+    const sw = inspected.swatch || {};
+    const groundLabel = m.baseGround === 'light' ? '浅色底' : '暗色底';
+    const formatLabel = inspected.format === 'zip' ? '.qwskin.zip' : '.json';
+    const contrastPass = inspected.contrast && inspected.contrast.passed;
+    const contrastBadge = contrastPass
+      ? `<span class="qw-import-badge is-pass">${ICONS.check}<span>WCAG 对比度达标 (${inspected.contrast.primary}:1)</span></span>`
+      : `<span class="qw-import-badge is-warn">${ICONS.warn}<span>${(inspected.contrast && inspected.contrast.warnings && inspected.contrast.warnings.length) || 1} 项对比度偏低</span></span>`;
+
+    const thumbHtml = inspected.previewWallpaperUrl
+      ? `<div class="qw-import-thumb" style="background:${escapeHtml(sw.background || '#0e1224')};"><img src="${escapeHtml(inspected.previewWallpaperUrl)}" alt="" /></div>`
+      : `<div class="qw-import-thumb" style="background:${escapeHtml(sw.background || '#0e1224')};">
+           <span style="display:flex;flex-direction:column;gap:4px;padding:12px 6px;background:${escapeHtml(sw.sidebar || '#090c1a')};">
+             <span style="height:3px;border-radius:99px;background:${escapeHtml(sw.textPrimary || '#fff')};opacity:0.45;"></span>
+             <span style="height:3px;width:70%;border-radius:99px;background:${escapeHtml(sw.textSecondary || '#aaa')};opacity:0.35;"></span>
+           </span>
+           <span style="display:flex;flex-direction:column;gap:5px;padding:12px 9px;background:${escapeHtml(sw.background || '#0e1224')};">
+             <span style="height:3px;width:55%;border-radius:99px;background:${escapeHtml(sw.textPrimary || '#fff')};opacity:0.65;"></span>
+             <span style="height:18px;border-radius:6px;background:${escapeHtml(sw.card || '#161e3d')};border:1px solid ${escapeHtml(sw.accent || '#e5b969')};opacity:0.9;"></span>
+             <span style="width:12px;height:12px;border-radius:50%;margin-top:auto;align-self:flex-end;background:${escapeHtml(sw.accent || '#e5b969')};"></span>
+           </span>
+         </div>`;
+
+    const assets = inspected.bundledAssets || [];
+    const assetText = assets.length > 0
+      ? `内含 ${assets.length} 个图片素材：${assets.map(a => `${a.filename} (${formatSizeShort(a.size)})`).join('、')}`
+      : '纯配色清单（无内置图片素材，可正常启用）';
+
+    refs.importPreviewCard.innerHTML = `
+      ${thumbHtml}
+      <div class="qw-import-meta">
+        <div class="qw-import-badges">
+          <span class="qw-import-badge">${groundLabel}</span>
+          <span class="qw-import-badge">${formatLabel}</span>
+          ${contrastBadge}
+        </div>
+        <p class="qw-import-desc">${escapeHtml(m.description || m.subtitle || '')}</p>
+        <div class="qw-import-assets">${ICONS.image}<span>${escapeHtml(assetText)}</span></div>
+      </div>
+    `;
+
+    if (refs.importWarnList) {
+      const warns = (inspected.contrast && inspected.contrast.warnings) || [];
+      if (warns.length > 0) {
+        refs.importWarnList.innerHTML = warns.map(w => `<li>• ${escapeHtml(w)}</li>`).join('');
+        refs.importWarnList.style.display = 'block';
+      } else {
+        refs.importWarnList.style.display = 'none';
+      }
+    }
+
+    if (refs.importNameInput) {
+      refs.importNameInput.value = m.name || m.id || '我的皮肤';
+    }
+
+    refs.importBackdrop.classList.add('is-open');
+    refs.importBackdrop.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => {
+      if (refs.importNameInput) {
+        refs.importNameInput.focus();
+        refs.importNameInput.select();
+      }
+    });
+  }
+
+  async function handleInspectInput(input, filename = '') {
+    if (!runtime || typeof runtime.inspectSkinPack !== 'function') {
+      showToast('当前环境未加载皮肤包解析引擎');
+      return;
+    }
+    try {
+      const inspected = await runtime.inspectSkinPack(input, filename);
+      openImportModal(inspected);
+    } catch (err) {
+      showToast(`导入预检失败：${(err && err.message) || err}`);
+    }
   }
 
   function updateRangeFill(input) {
@@ -2129,101 +2657,135 @@
     if (refs.content) refs.content.scrollTop = 0;
   }
 
+  function buildSkinCardHtml(skin, index) {
+    const native = isNativeSkin(skin);
+    const isCustom = !!skin.isCustom;
+    const code = isCustom ? 'DIY' : formatSkinCode(skin, index);
+    const ground = skin.baseGround || skin.ground || (native ? 'light' : 'dark');
+    const groundLabel = ground === 'light' ? '浅色' : '暗色';
+    const rawWp = (skin.assets && skin.assets.wallpaper) || skin.wallpaper || '';
+    const wpUrl = rawWp ? safeResolveAsset(rawWp) : '';
+    const accent = normalizeHex(
+      (skin.tokens && skin.tokens['--ty-theme-primary']) ||
+        (skin.accentPresets && skin.accentPresets[0]) ||
+        '#e5b969',
+      '#e5b969'
+    );
+    const baseBg = (skin.tokens && skin.tokens['--ty-background-base']) || '#0e1224';
+    const sidebarBg = (skin.tokens && skin.tokens['--ty-background-pc-sidebar']) || '#090c1a';
+    const cardBg = (skin.tokens && skin.tokens['--ty-background-card']) || '#161e3d';
+    const wpPosX = skin.defaults && Number.isFinite(Number(skin.defaults.wpPosX)) ? Number(skin.defaults.wpPosX) : 82;
+
+    let thumbInner = '';
+    if (native) {
+      thumbInner = `
+        <div class="qw-native-preview" aria-hidden="true">
+          <div class="qw-native-side">
+            <span class="qw-native-bar" style="width:66%;background:#cbd3e6;"></span>
+            <span class="qw-native-bar" style="width:88%;"></span>
+            <span class="qw-native-bar" style="width:72%;"></span>
+            <span class="qw-native-bar" style="width:54%;margin-top:auto;"></span>
+          </div>
+          <div class="qw-native-main">
+            <span class="qw-native-bar" style="width:46%;height:7px;background:#2a3145;"></span>
+            <div class="qw-native-pill"><span class="qw-native-dot"></span></div>
+          </div>
+        </div>
+      `;
+    } else if (!wpUrl) {
+      thumbInner = `
+        <div class="qw-native-preview" aria-hidden="true" style="background:${escapeHtml(baseBg)};">
+          <div class="qw-native-side" style="background:${escapeHtml(sidebarBg)};border-color:${escapeHtml(accent)}33;">
+            <span class="qw-native-bar" style="width:66%;background:${escapeHtml(accent)};opacity:0.8;"></span>
+            <span class="qw-native-bar" style="width:84%;background:${escapeHtml(cardBg)};"></span>
+            <span class="qw-native-bar" style="width:64%;background:${escapeHtml(cardBg)};"></span>
+          </div>
+          <div class="qw-native-main" style="background:${escapeHtml(baseBg)};">
+            <span class="qw-native-bar" style="width:52%;height:7px;background:${escapeHtml(accent)};opacity:0.85;"></span>
+            <div class="qw-native-pill" style="background:${escapeHtml(cardBg)};border-color:${escapeHtml(accent)}55;">
+              <span class="qw-native-dot" style="background:${escapeHtml(accent)};"></span>
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      thumbInner = `
+        <img src="${escapeHtml(wpUrl)}" alt="" loading="lazy" decoding="async" style="object-position:${clamp(wpPosX, 0, 100)}% 24%;" />
+        <div class="qw-skin-thumb-vignette"></div>
+        <div class="qw-mini-ui ${ground === 'light' ? 'is-light' : ''}" aria-hidden="true">
+          <div class="qw-mini-lines"><i></i><i></i></div>
+          <span class="qw-mini-accent" style="background:${escapeHtml(accent)};"></span>
+        </div>
+      `;
+    }
+
+    const badgeHtml = skin.badge && skin.badge !== code
+      ? `<span class="qw-chip ${native ? 'qw-chip-code' : 'qw-chip-gold'}">${escapeHtml(skin.badge)}</span>`
+      : '';
+
+    const cardBtn = `
+      <button type="button" class="qw-skin-card ${native ? 'is-native' : ''}" data-skin-id="${escapeHtml(skin.id)}" style="${isCustom ? 'padding-bottom:30px;' : ''}">
+        <div class="qw-skin-thumb" style="background:${escapeHtml(baseBg)};">
+          ${thumbInner}
+          <div class="qw-thumb-top">
+            <div class="qw-thumb-tags">
+              <span class="qw-chip">${escapeHtml(code)}</span>
+              ${badgeHtml}
+            </div>
+            <span class="qw-active-pill">${ICONS.check}<span>使用中</span></span>
+          </div>
+        </div>
+        <div class="qw-skin-info">
+          <div class="qw-skin-name-row">
+            <span class="qw-skin-name">${escapeHtml(skin.name || skin.id)}</span>
+            <span class="qw-ground-tag">${groundLabel}</span>
+          </div>
+          <span class="qw-skin-sub">${escapeHtml(skin.subtitle || (native ? '千问原生默认视觉' : '声明式主题皮肤'))}</span>
+          <p class="qw-skin-desc">${escapeHtml(skin.description || '')}</p>
+        </div>
+      </button>
+    `;
+
+    if (!isCustom) return cardBtn;
+
+    const confirming = pendingDeleteId === skin.id;
+    return `
+      <div class="qw-skin-card-wrap">
+        ${cardBtn}
+        <div class="qw-skin-card-tools">
+          <button type="button" class="qw-card-tool-btn" data-action="export-custom-zip" data-target-id="${escapeHtml(skin.id)}" title="打包导出 .qwskin.zip">
+            ${ICONS.pack}<span>导出</span>
+          </button>
+          <button type="button" class="qw-card-tool-btn is-danger ${confirming ? 'is-confirm' : ''}" data-action="delete-custom-skin" data-target-id="${escapeHtml(skin.id)}" title="删除此自定义皮肤">
+            ${ICONS.trash}<span>${confirming ? '再点确认删除' : '删除'}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderSkinCatalog(catalog) {
     const grid = refs.skinGrid;
     if (!grid) return;
 
-    const parts = [];
+    const builtinList = [];
+    const customList = [];
     for (let i = 0; i < catalog.length; i++) {
       const skin = catalog[i];
       if (!skin || !skin.id) continue;
-      const native = isNativeSkin(skin);
-      const code = formatSkinCode(skin, i);
-      const ground = skin.baseGround || skin.ground || (native ? 'light' : 'dark');
-      const groundLabel = ground === 'light' ? '浅色' : '暗色';
-      const rawWp = (skin.assets && skin.assets.wallpaper) || skin.wallpaper || '';
-      const wpUrl = rawWp ? safeResolveAsset(rawWp) : '';
-      const accent = normalizeHex(
-        (skin.tokens && skin.tokens['--ty-theme-primary']) ||
-          (skin.accentPresets && skin.accentPresets[0]) ||
-          '#e5b969',
-        '#e5b969'
-      );
-      const baseBg = (skin.tokens && skin.tokens['--ty-background-base']) || '#0e1224';
-      const wpPosX = skin.defaults && Number.isFinite(Number(skin.defaults.wpPosX)) ? Number(skin.defaults.wpPosX) : 80;
-
-      let thumbInner = '';
-      if (native || !wpUrl) {
-        thumbInner = `
-          <div class="qw-native-preview" aria-hidden="true">
-            <div class="qw-native-side">
-              <span class="qw-native-bar" style="width:66%;background:#cbd3e6;"></span>
-              <span class="qw-native-bar" style="width:88%;"></span>
-              <span class="qw-native-bar" style="width:72%;"></span>
-              <span class="qw-native-bar" style="width:54%;margin-top:auto;"></span>
-            </div>
-            <div class="qw-native-main">
-              <span class="qw-native-bar" style="width:46%;height:7px;background:#2a3145;"></span>
-              <div class="qw-native-pill"><span class="qw-native-dot"></span></div>
-            </div>
-          </div>
-        `;
-      } else {
-        thumbInner = `
-          <img src="${escapeHtml(wpUrl)}" alt="" loading="lazy" decoding="async" style="object-position:${clamp(wpPosX, 0, 100)}% 24%;" />
-          <div class="qw-skin-thumb-vignette"></div>
-          <div class="qw-mini-ui ${ground === 'light' ? 'is-light' : ''}" aria-hidden="true">
-            <div class="qw-mini-lines"><i></i><i></i></div>
-            <span class="qw-mini-accent" style="background:${escapeHtml(accent)};"></span>
-          </div>
-        `;
-      }
-
-      const badgeHtml = skin.badge
-        ? `<span class="qw-chip ${native ? 'qw-chip-code' : 'qw-chip-gold'}">${escapeHtml(skin.badge)}</span>`
-        : '';
-
-      parts.push(`
-        <button type="button" class="qw-skin-card ${native ? 'is-native' : ''}" data-skin-id="${escapeHtml(skin.id)}">
-          <div class="qw-skin-thumb" style="background:${escapeHtml(baseBg)};">
-            ${thumbInner}
-            <div class="qw-thumb-top">
-              <div class="qw-thumb-tags">
-                <span class="qw-chip">${escapeHtml(code)}</span>
-                ${badgeHtml}
-              </div>
-              <span class="qw-active-pill">${ICONS.check}<span>使用中</span></span>
-            </div>
-          </div>
-          <div class="qw-skin-info">
-            <div class="qw-skin-name-row">
-              <span class="qw-skin-name">${escapeHtml(skin.name || skin.id)}</span>
-              <span class="qw-ground-tag">${groundLabel}</span>
-            </div>
-            <span class="qw-skin-sub">${escapeHtml(skin.subtitle || (native ? '千问原生默认视觉' : '声明式主题皮肤'))}</span>
-            <p class="qw-skin-desc">${escapeHtml(skin.description || '')}</p>
-          </div>
-        </button>
-      `);
+      if (skin.isCustom) customList.push(skin);
+      else builtinList.push(skin);
     }
 
-    // Future-ready extensible dashed card
-    parts.push(`
-      <button type="button" class="qw-future-card" data-action="future-skins">
-        <span class="qw-future-icon" aria-hidden="true">${ICONS.plus}</span>
-        <strong>更多皮肤包</strong>
-        <small>即将支持 02~06 与 .qwskin.zip 导入</small>
-        <div class="qw-future-pills" aria-hidden="true">
-          <span>02 云间茶会</span>
-          <span>03 赛博霓虹</span>
-          <span>04 落樱书阁</span>
-          <span>05 墨韵宣纸</span>
-          <span>06 暖金夜读</span>
-        </div>
-      </button>
-    `);
+    grid.innerHTML = builtinList.map((s, idx) => buildSkinCardHtml(s, idx)).join('');
 
-    grid.innerHTML = parts.join('');
+    if (refs.customSkinGrid) {
+      refs.customSkinGrid.innerHTML = customList.map((s, idx) => buildSkinCardHtml(s, idx)).join('');
+      refs.customSkinGrid.style.display = customList.length > 0 ? 'grid' : 'none';
+    }
+    if (refs.customEmpty) {
+      refs.customEmpty.style.display = customList.length > 0 ? 'none' : 'flex';
+    }
   }
 
   function renderAccentSwatches(skin, currentAccent) {
@@ -2361,6 +2923,10 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      if (pendingImportPreview) {
+        closeImportModal();
+        return;
+      }
       close();
     }
   }
@@ -2438,8 +3004,129 @@
           }
           return;
         }
-        if (action === 'future-skins') {
-          showToast('后续 02~06 皮肤包与 .qwskin.zip 导入即将上线，引擎已就绪');
+        if (action === 'copy-authoring-prompt' && runtime) {
+          const promptText =
+            typeof runtime.getAuthoringPrompt === 'function' ? runtime.getAuthoringPrompt('zh') : '';
+          if (promptText) {
+            copyTextFallback(promptText).then(() => {
+              showToast('已复制 AI 皮肤包制作提示词！贴给千问 / Claude / Codex 即可生成 .qwskin.zip');
+            });
+          }
+          return;
+        }
+        if (action === 'trigger-import-pack') {
+          if (refs.packFileInput) {
+            refs.packFileInput.value = '';
+            refs.packFileInput.click();
+          }
+          return;
+        }
+        if (action === 'toggle-paste-json') {
+          if (refs.pasteBox) {
+            const nextOpen = !refs.pasteBox.classList.contains('is-open');
+            refs.pasteBox.classList.toggle('is-open', nextOpen);
+            if (nextOpen && refs.pasteTextarea) {
+              requestAnimationFrame(() => refs.pasteTextarea.focus());
+            }
+          }
+          return;
+        }
+        if (action === 'inspect-pasted-json') {
+          const text = refs.pasteTextarea ? refs.pasteTextarea.value.trim() : '';
+          if (!text) {
+            showToast('请先粘贴 AI 输出的 skin.json 内容');
+            return;
+          }
+          handleInspectInput(text, 'pasted-skin.json');
+          return;
+        }
+        if (action === 'close-import-modal') {
+          closeImportModal();
+          return;
+        }
+        if (action === 'confirm-import-pack' && runtime && pendingImportPreview) {
+          if (isImportingPack) return;
+          const chosenName = refs.importNameInput ? refs.importNameInput.value.trim() : '';
+          if (!chosenName) {
+            showToast('请先输入皮肤名称');
+            return;
+          }
+          isImportingPack = true;
+          const confirmBtn = shadowRoot.querySelector('[data-role="import-confirm-btn"]');
+          if (confirmBtn) confirmBtn.disabled = true;
+          const inspected = pendingImportPreview;
+          Promise.resolve(runtime.importSkinPack(inspected, { name: chosenName, activate: true }))
+            .then(saved => {
+              closeImportModal();
+              if (refs.pasteBox) refs.pasteBox.classList.remove('is-open');
+              if (refs.pasteTextarea) refs.pasteTextarea.value = '';
+              lastCatalogSig = '';
+              sync();
+              showToast(`已导入并启用皮肤「${saved.name}」✨`);
+            })
+            .catch(err => {
+              showToast(`导入保存失败：${(err && err.message) || err}`);
+            })
+            .finally(() => {
+              isImportingPack = false;
+              if (confirmBtn) confirmBtn.disabled = false;
+            });
+          return;
+        }
+        if (action === 'export-custom-zip' && runtime) {
+          const targetId = actionBtn.getAttribute('data-target-id');
+          if (targetId && typeof runtime.exportSkinPackZip === 'function') {
+            Promise.resolve(runtime.exportSkinPackZip(targetId))
+              .then(({ blob, filename }) => {
+                triggerDownload(filename, blob);
+                showToast(`已打包导出 ${filename}`);
+              })
+              .catch(err => {
+                showToast(`打包导出失败：${(err && err.message) || err}`);
+              });
+          }
+          return;
+        }
+        if (action === 'delete-custom-skin' && runtime) {
+          const targetId = actionBtn.getAttribute('data-target-id');
+          if (!targetId) return;
+          if (pendingDeleteId !== targetId) {
+            pendingDeleteId = targetId;
+            if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+            pendingDeleteTimer = setTimeout(() => {
+              pendingDeleteId = '';
+              lastCatalogSig = '';
+              sync();
+            }, 3500);
+            lastCatalogSig = '';
+            sync();
+            return;
+          }
+          pendingDeleteId = '';
+          if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+          Promise.resolve(runtime.deleteCustomSkin(targetId))
+            .then(() => {
+              lastCatalogSig = '';
+              sync();
+              showToast('已删除自定义皮肤并释放本地图片缓存');
+            })
+            .catch(err => {
+              showToast(`删除失败：${(err && err.message) || err}`);
+            });
+          return;
+        }
+        if (action === 'export-skin-zip' && runtime) {
+          const active = getActiveSkin(runtime.getCatalog() || [], runtime.getSettings() || {});
+          if (active && !isNativeSkin(active) && typeof runtime.exportSkinPackZip === 'function') {
+            Promise.resolve(runtime.exportSkinPackZip(active.id))
+              .then(({ blob, filename }) => {
+                triggerDownload(filename, blob);
+                showToast(`已打包导出完整皮肤包 ${filename}`);
+              })
+              .catch(err => {
+                showToast(`打包导出失败：${(err && err.message) || err}`);
+              });
+          }
           return;
         }
         if (action === 'reset-skin' && runtime) {
@@ -2597,6 +3284,46 @@
       }
     });
 
+    // File input & Drag-and-Drop for `.qwskin.zip` / `.json`
+    if (refs.packFileInput) {
+      refs.packFileInput.addEventListener('change', e => {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (file) {
+          handleInspectInput(file, file.name || '');
+        }
+      });
+    }
+
+    if (refs.packDropzone) {
+      refs.packDropzone.addEventListener('dragover', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        refs.packDropzone.classList.add('is-dragover');
+      });
+      refs.packDropzone.addEventListener('dragleave', e => {
+        if (!refs.packDropzone.contains(e.relatedTarget)) {
+          refs.packDropzone.classList.remove('is-dragover');
+        }
+      });
+      refs.packDropzone.addEventListener('drop', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        refs.packDropzone.classList.remove('is-dragover');
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) {
+          handleInspectInput(file, file.name || '');
+        }
+      });
+    }
+
+    if (refs.importBackdrop) {
+      refs.importBackdrop.addEventListener('mousedown', e => {
+        if (e.target === refs.importBackdrop) {
+          closeImportModal();
+        }
+      });
+    }
+
     window.addEventListener('keydown', handleWindowKeyDown, true);
   }
 
@@ -2670,6 +3397,16 @@
     refs.skinCount = shadowRoot.querySelector('[data-role="skin-count"]');
     refs.sideActiveName = shadowRoot.querySelector('[data-role="side-active-name"]');
     refs.skinGrid = shadowRoot.querySelector('[data-role="skin-grid"]');
+    refs.customSkinGrid = shadowRoot.querySelector('[data-role="custom-skin-grid"]');
+    refs.customEmpty = shadowRoot.querySelector('[data-role="custom-empty"]');
+    refs.packFileInput = shadowRoot.querySelector('[data-role="pack-file-input"]');
+    refs.packDropzone = shadowRoot.querySelector('[data-role="pack-dropzone"]');
+    refs.pasteBox = shadowRoot.querySelector('[data-role="paste-box"]');
+    refs.pasteTextarea = shadowRoot.querySelector('[data-role="paste-textarea"]');
+    refs.importBackdrop = shadowRoot.querySelector('[data-role="import-backdrop"]');
+    refs.importPreviewCard = shadowRoot.querySelector('[data-role="import-preview-card"]');
+    refs.importWarnList = shadowRoot.querySelector('[data-role="import-warn-list"]');
+    refs.importNameInput = shadowRoot.querySelector('[data-role="import-name-input"]');
     refs.introKicker = shadowRoot.querySelector('[data-role="intro-kicker"]');
     refs.introTitle = shadowRoot.querySelector('[data-role="intro-title"]');
     refs.introLine = shadowRoot.querySelector('[data-role="intro-line"]');
@@ -2748,16 +3485,17 @@
           : '未选择';
     }
 
-    // Tab 1: Skin Catalog Grid (rebuild only when catalog changes)
-    const sig = catalog.map(s => `${s && s.id}:${s && s.name}:${s && s.badge}`).join('|');
+    // Tab 1: Skin Catalog Grid (rebuild only when catalog or delete confirm state changes)
+    const sig = catalog.map(s => `${s && s.id}:${s && s.name}:${s && s.badge}:${s && s.isCustom ? 1 : 0}`).join('|') + `#del=${pendingDeleteId}`;
     if (sig !== lastCatalogSig) {
       lastCatalogSig = sig;
       renderSkinCatalog(catalog);
     }
 
-    // Highlight active skin card in-place
-    if (refs.skinGrid) {
-      const cards = refs.skinGrid.querySelectorAll('.qw-skin-card[data-skin-id]');
+    // Highlight active skin card in-place (across both built-in & custom grids)
+    const grids = [refs.skinGrid, refs.customSkinGrid].filter(Boolean);
+    for (let g = 0; g < grids.length; g++) {
+      const cards = grids[g].querySelectorAll('.qw-skin-card[data-skin-id]');
       for (let i = 0; i < cards.length; i++) {
         const card = cards[i];
         const cardId = card.getAttribute('data-skin-id');
@@ -2858,6 +3596,7 @@
   function close() {
     if (!isOpen) return;
     isOpen = false;
+    closeImportModal();
     if (hostEl) hostEl.setAttribute('data-open', 'false');
     if (refs.overlay) {
       refs.overlay.classList.remove('is-open');

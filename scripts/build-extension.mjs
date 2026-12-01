@@ -502,8 +502,8 @@ for s in sizes:
     // Fallback to macOS sips
   }
 
+  const tmpSquare = path.join(EXT_ICONS_DIR, '.tmp-icon-square.png');
   try {
-    const tmpSquare = path.join(EXT_ICONS_DIR, '.tmp-icon-square.png');
     fs.copyFileSync(sourceIcon, tmpSquare);
     // Read pixel width for square upper crop
     const info = execFileSync('sips', ['-g', 'pixelWidth', tmpSquare], { encoding: 'utf8' });
@@ -514,13 +514,14 @@ for s in sizes:
       const outPath = path.join(EXT_ICONS_DIR, `icon-${s}.png`);
       execFileSync('sips', ['-z', String(s), String(s), tmpSquare, '--out', outPath], { stdio: 'pipe' });
     }
-    fs.rmSync(tmpSquare, { force: true });
     return { status: 'generated (sips)', files: outputs };
   } catch {
     if (outputs.every(p => fs.existsSync(p))) {
       return { status: 'kept existing (no Pillow/sips available)', files: outputs };
     }
     throw new Error('生成扩展图标失败：需要 python3+Pillow 或 macOS sips');
+  } finally {
+    fs.rmSync(tmpSquare, { force: true });
   }
 }
 

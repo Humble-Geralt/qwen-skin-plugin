@@ -49,6 +49,8 @@
       "js": [
         "src/storage.js",
         "src/tokenEngine.js",
+        "src/skinPack.js",
+        "src/customSkinStore.js",
         "src/engines/introEngine.js",
         "src/engines/ambientEngine.js",
         "src/backdropLayer.js",

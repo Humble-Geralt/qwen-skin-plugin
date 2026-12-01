@@ -489,7 +489,7 @@
     }
 
     stageEl.innerHTML = `
-      <div class="intro-root is-on has-letterbox" data-style="${cfg.style || 'porcelain'}" data-ground="${cfg.ground || 'dark'}" data-act="1">
+      <div class="intro-root is-on" data-style="${cfg.style || 'porcelain'}" data-ground="${cfg.ground || 'dark'}" data-act="1">
         <canvas class="intro-canvas"></canvas>
         <div class="intro-bars" aria-hidden="true"></div>
         <div class="intro-type">
@@ -1472,12 +1472,13 @@
 
     const resolver = typeof resolveAssetUrl === 'function' ? resolveAssetUrl : currentResolveUrl;
     const styleKey = normalizeIntroStyle(skin.intro.style, skin.id);
-    // Prefer transparent RGBA character cutouts (mascotFullbody / mascotChibi) so
-    // code-drawn Sobel contour linework & particle convergence trace ONLY her silhouette!
+    // Prefer dedicated custom introPortrait first; for built-in skins prefer transparent cutouts
+    // (milktea uses chibi cutout, other built-ins use fullbody / introPortrait).
     const rawPortrait =
       (skin.intro && skin.intro.character) ||
+      (skin.isCustom && skin.assets && skin.assets.introPortrait) ||
       (styleKey === 'milktea' && skin.assets && skin.assets.mascotChibi) ||
-      (skin.assets && (skin.assets.mascotFullbody || skin.assets.mascotChibi || skin.assets.introPortrait)) ||
+      (skin.assets && (skin.assets.introPortrait || skin.assets.mascotFullbody || skin.assets.mascotChibi)) ||
       '';
     const resolvedPortrait = rawPortrait ? resolver(rawPortrait) : '';
 

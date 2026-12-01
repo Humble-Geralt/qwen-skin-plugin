@@ -24,7 +24,7 @@
 
 ## 2. 借鉴自 `claude-code-haha` 的成熟换肤范式
 
-从 `/Users/nanmi/workspace/myself_code/claude-code-haha` 中提炼出 5 条最值得复用到千问皮肤插件的核心设计：
+从开源项目 `NanmiCoder/claude-code-haha` 中提炼出 5 条最值得复用到千问皮肤插件的核心设计：
 
 1. **声明式皮肤包契约（`.qwskin.zip` / `skin.json` + `assets/`）**：皮肤作者只需提供 `skin.json`（颜色 Token、壁纸配置、立绘挂件配置、开场动画配置）与本地 WebP/PNG 图片资产，无需手写易碎的 DOM CSS/JS。
 2. **受控视觉槽位（Controlled Visual Slots）**：

@@ -286,7 +286,7 @@
      ------------------------------------------------------------------------ */
   const STYLES = {
     porcelain: {
-      ground: 'dark', T: { a1: 1.12, a2: 2.32, a3: 3.08, end: 3.72 }, letterbox: true,
+      ground: 'dark', T: { a1: 1.12, a2: 2.32, a3: 3.08, end: 3.72 }, letterbox: false,
       pens: 9, penMode: 'pen', line: 'rgba(255,214,146,0.95)', lineW: 1.1, head: '#ffd58a',
       sparks: ['#ffe2a8', '#f0bd62', '#bcd2ff'], sparkKind: 'star',
       flight: 'glow', flightColors: ['#ffd58a', '#9fbfff', '#ffffff'], flightEvery: 4,
@@ -302,7 +302,7 @@
       exitColor: '#a99bff', sheen: 'rgba(255,255,255,0.9)', count: 4600
     },
     neon: {
-      ground: 'dark', T: { a1: 1.0, a2: 2.18, a3: 2.98, end: 3.5 }, letterbox: true,
+      ground: 'dark', T: { a1: 1.0, a2: 2.18, a3: 2.98, end: 3.5 }, letterbox: false,
       pens: 0, penMode: 'scan', line: 'rgba(80,255,240,0.95)', lineW: 1, head: '#2ef2e2',
       sparks: ['#2ef2e2', '#b366ff', '#7fd4ff'], sparkKind: 'line',
       flight: 'streak', flightColors: ['#2ef2e2', '#b366ff', '#6cb4ff'], flightEvery: 4,
@@ -310,7 +310,7 @@
       exitColor: '#2ef2e2', sheen: 'rgba(160,255,250,0.8)', count: 4600
     },
     sakura: {
-      ground: 'dark', T: { a1: 1.1, a2: 2.34, a3: 3.1, end: 3.78 }, letterbox: true,
+      ground: 'dark', T: { a1: 1.1, a2: 2.34, a3: 3.1, end: 3.78 }, letterbox: false,
       pens: 7, penMode: 'pen', line: 'rgba(255,196,212,0.95)', lineW: 1.05, head: '#ff9eb8',
       sparks: ['#ffd1df', '#ff9eb8', '#ffe9c9'], sparkKind: 'petal',
       flight: 'petal', flightColors: ['#ff9eb8', '#ffc4d6', '#f7b0c8'], flightEvery: 5,
@@ -326,7 +326,7 @@
       exitColor: '#c84b31', sheen: 'rgba(255,255,255,0.7)', count: 4400
     },
     amber: {
-      ground: 'dark', T: { a1: 1.2, a2: 2.42, a3: 3.16, end: 3.82 }, letterbox: true,
+      ground: 'dark', T: { a1: 1.2, a2: 2.42, a3: 3.16, end: 3.82 }, letterbox: false,
       pens: 6, penMode: 'pen', line: 'rgba(255,198,112,0.92)', lineW: 1.1, head: '#ffb85c',
       sparks: ['#ffcf7a', '#ff9f43', '#fff1cf'], sparkKind: 'ember',
       flight: 'glow', flightColors: ['#ffb85c', '#ffd88f', '#ff9f43'], flightEvery: 4,
@@ -1548,6 +1548,17 @@
   window.IntroEngine = {
     styles: Object.keys(STYLES),
     preload(srcs) { srcs.filter(Boolean).forEach(s => loadImage(s).catch(() => {})); },
+    evictUrls(urls) {
+      if (!Array.isArray(urls) || !urls.length) return;
+      for (const u of urls) {
+        if (!u) continue;
+        imgCache.delete(u);
+        const prefix = `${u}|`;
+        for (const k of analysisCache.keys()) {
+          if (k.startsWith(prefix)) analysisCache.delete(k);
+        }
+      }
+    },
     play,
     skip() { current && current.skip(); },
     get playing() { return !!current; }

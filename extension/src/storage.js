@@ -211,37 +211,50 @@
   }
 
   function onStorageChanged(callback) {
-    if (
-      typeof callback !== 'function' ||
-      typeof chrome === 'undefined' ||
-      !chrome ||
-      !chrome.storage ||
-      !chrome.storage.onChanged
-    ) {
+    if (typeof callback !== 'function') {
       return function noop() {};
     }
 
-    const listener = (changes, areaName) => {
-      if (areaName !== 'local' || !changes || !changes[STORAGE_KEY]) return;
-      const nextRaw = changes[STORAGE_KEY].newValue;
-      if (!nextRaw) return;
-      const normalized = normalizeSettings(nextRaw);
-      writeMirror(normalized);
-      callback(normalized);
-    };
+    const unsubs = [];
 
-    try {
-      chrome.storage.onChanged.addListener(listener);
-    } catch (_) {
-      return function noop() {};
+    if (typeof chrome !== 'undefined' && chrome && chrome.storage && chrome.storage.onChanged) {
+      const listener = (changes, areaName) => {
+        if (areaName !== 'local' || !changes || !changes[STORAGE_KEY]) return;
+        const nextRaw = changes[STORAGE_KEY].newValue;
+        if (!nextRaw) return;
+        const normalized = normalizeSettings(nextRaw);
+        writeMirror(normalized);
+        callback(normalized);
+      };
+      try {
+        chrome.storage.onChanged.addListener(listener);
+        unsubs.push(() => {
+          try {
+            chrome.storage.onChanged.removeListener(listener);
+          } catch (_) {}
+        });
+      } catch (_) {}
+    } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      // CDP desktop / standalone mode: sync settings across same-origin tabs via localStorage mirror
+      const onWinStorage = e => {
+        if (!e || e.key !== MIRROR_KEY || !e.newValue) return;
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') {
+            callback(normalizeSettings(parsed));
+          }
+        } catch (_) {}
+      };
+      window.addEventListener('storage', onWinStorage);
+      unsubs.push(() => {
+        try {
+          window.removeEventListener('storage', onWinStorage);
+        } catch (_) {}
+      });
     }
 
     return function unsubscribe() {
-      try {
-        chrome.storage.onChanged.removeListener(listener);
-      } catch (_) {
-        // Ignore teardown errors.
-      }
+      for (const fn of unsubs) fn();
     };
   }
 

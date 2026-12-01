@@ -12,8 +12,9 @@
   const ENTRY_HOST_ID = 'qw-skin-entry-host';
   const MENU_ITEM_ATTR = 'data-qw-skin-menu-item';
   const POS_STORAGE_KEY = 'qwSkinEntryBottomPx';
-  const ENTRY_Z_INDEX = 2147483630;
-  const OBSERVER_THROTTLE_MS = 160;
+  // Strictly below Qianwen Radix menus (z-1050) and model dropdowns (z-1030) so the pill never covers "退出登录"
+  const ENTRY_Z_INDEX = 900;
+  const OBSERVER_THROTTLE_MS = 140;
   const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
   // Pure semantic Chinese UI landmarks inside Qianwen account / settings popovers
@@ -29,6 +30,15 @@
     '外观设置',
     '系统设置',
     '偏好设置',
+    '桌面工具',
+    '语音输入法',
+    '录音纪要',
+    '语音聊天',
+    '快捷键',
+    '网页浏览',
+    '通用',
+    '账号',
+    '关于',
     '设置'
   ]);
 
@@ -42,7 +52,10 @@
     '去设置',
     '外观设置',
     '系统设置',
-    '偏好设置'
+    '偏好设置',
+    '桌面工具',
+    '语音输入法',
+    '录音纪要'
   ]);
 
   const PALETTE_SVG =
@@ -96,6 +109,11 @@
 
     .qw-pill-anchor.is-hidden {
       display: none !important;
+      pointer-events: none !important;
+    }
+
+    .qw-pill-anchor.is-menu-obscured {
+      opacity: 0 !important;
       pointer-events: none !important;
     }
 
@@ -325,44 +343,6 @@
     toastTimer = setTimeout(() => {
       if (toastEl) toastEl.classList.remove('is-show');
     }, 2800);
-  }
-
-  // ================= Entry 1: Keyboard Shortcuts =================
-  function onKeyDown(e) {
-    if (!runtime) return;
-    if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
-
-    const key = (e.key || '').toLowerCase();
-    const code = e.code || '';
-
-    // ⌘⇧K / Ctrl+Shift+K -> Toggle Settings Panel
-    if (key === 'k' || code === 'KeyK') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (typeof runtime.toggleSettings === 'function') {
-        runtime.toggleSettings();
-      } else if (typeof runtime.openSettings === 'function') {
-        runtime.openSettings();
-      }
-      return;
-    }
-
-    // ⌘⇧0 / Ctrl+Shift+0 -> Emergency Disable (note: Shift+0 yields ')' on US keyboards)
-    if (key === '0' || key === ')' || code === 'Digit0') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (typeof runtime.emergencyDisable === 'function') {
-        Promise.resolve(runtime.emergencyDisable()).then(() => {
-          const hint = IS_MAC ? '⌘⇧K' : 'Ctrl+Shift+K';
-          showHookToast(`已紧急关闭皮肤并回退原版千问 · 按 ${hint} 可随时恢复`);
-        });
-      } else if (typeof runtime.updateSettings === 'function') {
-        Promise.resolve(runtime.updateSettings({ enabled: false })).then(() => {
-          const hint = IS_MAC ? '⌘⇧K' : 'Ctrl+Shift+K';
-          showHookToast(`已关闭皮肤并回退原版千问 · 按 ${hint} 可随时恢复`);
-        });
-      }
-    }
   }
 
   // ================= Entry 2: Semantic Settings Popover Observer =================
@@ -603,8 +583,26 @@
     injectedItems.add(injected);
   }
 
+  function updatePillMenuAvoidance() {
+    if (!pillAnchor || typeof document === 'undefined') return;
+    let obscured = false;
+    try {
+      const openMenus = document.querySelectorAll('[role="menu"][data-state="open"], [data-radix-menu-content][data-state="open"]');
+      for (let i = 0; i < openMenus.length; i++) {
+        const rect = openMenus[i].getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && rect.left < 320 && rect.bottom > (window.innerHeight || 720) - 480) {
+          obscured = true;
+          break;
+        }
+      }
+    } catch (_) {}
+    pillAnchor.classList.toggle('is-menu-obscured', obscured);
+  }
+
   function scanForSettingsPopovers() {
     if (!mounted || !document.body) return;
+
+    updatePillMenuAvoidance();
 
     // 1. Explicit ARIA menus / dialogs / listboxes
     const semanticContainers = document.querySelectorAll('[role="menu"], [role="dialog"], [role="listbox"]');
@@ -633,26 +631,47 @@
     }, OBSERVER_THROTTLE_MS);
   }
 
+  let avoidanceRaf = 0;
+  function schedulePillMenuAvoidance() {
+    if (avoidanceRaf) return;
+    avoidanceRaf = requestAnimationFrame(() => {
+      avoidanceRaf = 0;
+      updatePillMenuAvoidance();
+    });
+  }
+
   function startObserver() {
     if (observer || typeof MutationObserver !== 'function') return;
     const target = document.body || document.documentElement;
     if (!target) return;
 
     observer = new MutationObserver(mutations => {
+      let needAvoidance = false;
+      let needPopoverScan = false;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
-        if (!m.addedNodes || !m.addedNodes.length) continue;
-        for (let j = 0; j < m.addedNodes.length; j++) {
-          const n = m.addedNodes[j];
-          if (n.nodeType === 1 && !isOwnPluginNode(n)) {
-            schedulePopoverScan();
-            return;
+        if (m.type === 'attributes') {
+          needAvoidance = true;
+          continue;
+        }
+        if (m.removedNodes && m.removedNodes.length) {
+          needAvoidance = true;
+        }
+        if (!needPopoverScan && m.addedNodes && m.addedNodes.length) {
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            const n = m.addedNodes[j];
+            if (n.nodeType === 1 && !isOwnPluginNode(n)) {
+              needPopoverScan = true;
+              break;
+            }
           }
         }
       }
+      if (needAvoidance) schedulePillMenuAvoidance();
+      if (needPopoverScan) schedulePopoverScan();
     });
 
-    observer.observe(target, { childList: true, subtree: true });
+    observer.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state'] });
     schedulePopoverScan();
   }
 
@@ -815,7 +834,8 @@
     mounted = true;
 
     ensureEntryPillMounted();
-    window.addEventListener('keydown', onKeyDown, true);
+    // Global keyboard shortcuts (⌘⇧K / ⌘⇧0) are handled authoritatively by content.js
+    // to prevent duplicate capture-phase toggles on the same window EventTarget.
     window.addEventListener('resize', onWindowResize, { passive: true });
 
     if (document.body) {
@@ -837,8 +857,11 @@
   function destroy() {
     mounted = false;
 
-    window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('resize', onWindowResize);
+    if (avoidanceRaf) {
+      cancelAnimationFrame(avoidanceRaf);
+      avoidanceRaf = 0;
+    }
     document.removeEventListener('DOMContentLoaded', startObserver);
 
     if (typeof unsubscribe === 'function') {
