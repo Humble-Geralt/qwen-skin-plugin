@@ -6,14 +6,14 @@
 
 <p align="center">
   专为 <strong>千问桌面端（macOS / Windows / Linux）</strong> 与 <strong>千问网页版（qianwen.com）</strong> 打造的二次元声明式换肤插件。<br/>
-  一句口令丢给千问即可零侵入安装，自带<strong>全屏代码绘人粒子开场</strong>与<strong>独立设置中心</strong>，官方升级永不掉皮。
+  一句口令丢给千问即可零侵入安装，自带<strong>「终帧即壁纸」全屏开场</strong>与<strong>独立设置中心</strong>，官方升级永不掉皮。
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/平台支持-macOS%20%7C%20Windows%20%7C%20Linux-182144?style=flat-square&labelColor=090D1E" alt="支持平台" />
   <img src="https://img.shields.io/badge/架构-CDP%20零侵入%20%2B%20----ty--*%20语义变量-182144?style=flat-square&labelColor=090D1E&color=D6A54A" alt="抗升级架构" />
   <img src="https://img.shields.io/badge/阅读对比度-WCAG%20AA%20全线通过-182144?style=flat-square&labelColor=090D1E&color=4FA879" alt="WCAG AA 对比度" />
-  <img src="https://img.shields.io/badge/主题风格-6%20套内置全开%20%2B%20DIY%20皮肤包导入-182144?style=flat-square&labelColor=090D1E&color=6D8FE8" alt="主题风格数量" />
+  <img src="https://img.shields.io/badge/主题风格-8%20套内置全开%20%2B%20DIY%20皮肤包导入-182144?style=flat-square&labelColor=090D1E&color=6D8FE8" alt="主题风格数量" />
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
   <a href="#手动安装按平台展开">手动安装</a> ·
   <a href="#一键彻底卸载">一键卸载</a> ·
   <a href="#换肤对比与全屏开场">实机对比</a> ·
-  <a href="#6-套内置主题总览">6 套内置皮肤</a> ·
+  <a href="#8-套内置主题总览">8 套内置皮肤</a> ·
   <a href="#diy-专属皮肤包">DIY 皮肤包</a> ·
   <a href="#独立外观设置中心">设置中心</a> ·
   <a href="#抗升级三层架构">抗升级架构</a>
@@ -232,32 +232,74 @@ cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause
   <img src="./assets/readme/before-after.jpg" width="100%" alt="千问桌面端换肤前后 1:1 实机对比" />
 </p>
 
-启动千问时可触发 **`100vw × 100vh` 全屏三幕式「代码绘人 + 粒子聚像」开场动画**——纯 Canvas 2D 实时对透明立绘做 Sobel 边缘描线，采样数千颗真实色粒沿主题风场汇聚成画，最后光波绽放无缝融入主界面（支持按次 / 每日首次 / 彻底关闭，随时按 `Esc` 跳过）：
+启动千问时播放 **`100vw × 100vh` 全屏「终帧即壁纸」五拍开场**：主题笔触从大小姐的瞳孔出发，沿壁纸真实边缘勾出线稿 → 主题遮罩把壁纸染成全彩 → 瞳孔点睛、标题落款 → 画面最后一帧与壁纸层**逐像素对齐**，侧栏与输入框原地分层浮现，没有任何硬切（支持按次 / 每日首次 / 彻底关闭，随时按 `Esc` 平滑跳过）：
 
 <p align="center">
-  <img src="./assets/readme/intro-three-acts.jpg" width="100%" alt="全屏三幕式代码绘人加粒子聚像开场动画实拍" />
+  <img src="./assets/readme/intro-five-beats.jpg" width="100%" alt="终帧即壁纸五拍开场：瞳孔光点、鎏金勾线、青花釉显影、点睛落款、主界面浮现" />
 </p>
+
+<details>
+<summary><strong>八套皮肤各自的开场手法 · 给宣传片卡点用的时间轴</strong></summary>
+
+<br/>
+
+| 皮肤 | 勾线 | 显影 | 点睛 / 落款 |
+|---|---|---|---|
+| **默认 · 帘影开场 → 风起青岚** | 帘幕后的大小姐，淡紫线稿从瞳孔描出 | 一道暖金光缝沿画中斜光劈开成全彩，标题落在右侧帘幕上 | 紫色天鹅绒帘幕横扫拂过，风把水彩主题吹进来，侧栏与输入框随风入场 |
+| 帘影流光 | 淡紫线稿从瞳孔描出 | 暗场里一道暖金光缝沿画中斜光劈开，向两侧推开成全彩 | 光斑沿光束滑过，标题被光「擦亮」 |
+| 01 青花星穹 | 星点闪烁，鎏金线从瞳孔向外描 | 青花釉色从折扇晕开，釉裂金边 + 金粉 | 扇面扫光，鎏金字逐字点亮 |
+| 02 云间茶会 | 香芋紫拉花线稿 | 奶茶旋涡从杯口卷开 | 「千问帮我」，珍珠落下弹跳成省略号 |
+| 03 赛博霓虹 | 全息扫描线自上而下扫出线框 | 切片故障 + RGB 分离锁定全彩 | 准星锁定瞳孔 `LINK · OK`，标题乱码解码 |
+| 04 落樱书阁 | 绯色线稿，零星花瓣 | 一阵风把花瓣吹过画面，花瓣经过处留下颜色 | 暮光斜扫，字随风落定 |
+| 05 墨韵宣纸 | 毛笔飞白勾线 | 六滴墨在宣纸上晕染成画 | 竖排行书 + 朱砂「千问」印落下 |
+| 06 暖金夜读 | 琥珀暖线 | 灯芯闪两下点燃，暖光圈照亮整间书房 | 光尘浮动，字从光里浮出 |
+
+开场是 `t → 画面` 的确定性函数，固定节拍点如下（秒，可整体用 `timeScale` 缩放或用 `cues` 逐个对齐到音乐）：
+
+```js
+IntroEngine.cues
+// { spark: 0.36, draw: 0.5, reveal: 2.24, glint: 3.56, handoff: 5.3, end: 6.15 }
+//   瞳孔光点      勾线起笔    显影爆发      点睛落款      交还主界面      结束
+```
+
+</details>
 
 ---
 
-## 6 套内置主题总览
+## 8 套内置主题总览
 
-围绕「千问大小姐」立绘打造 **6 套深浅主题**（4 暗 + 2 浅），**全部预置内置、零延迟瞬切**（按 `⌘⇧K` / `Ctrl+Shift+K`），每套均具备独立壁纸构图、专属三幕开场与主题粒子风场，并完成 **日常对话 / 工作台 / 技能广场 / 文件面板 / 独立设置窗口** 的深浅全表面适配：
+围绕「千问大小姐」打造 **8 套深浅主题**（5 暗 + 3 浅），安装后默认是「帘影开场 → 风起青岚」：先看大小姐从紫色帘幕后探出身来的电影开场，帘幕拂过之后进入水彩浅色的「风起青岚」主题，**全部预置内置、零延迟瞬切**（按 `⌘⇧K` / `Ctrl+Shift+K`），每套均具备独立壁纸构图、专属开场手法与主题粒子风场，并完成 **日常对话 / 工作台 / 技能广场 / 文件面板 / 独立设置窗口** 的深浅全表面适配：
 
 <table>
   <tr>
     <td width="50%" valign="top">
+      <img src="./assets/readme/skin-08-azure-breeze.jpg" width="100%" alt="风起青岚 Azure Breeze" />
+      <p>
+        <strong>风起青岚 · Azure Breeze</strong> &nbsp;<code>浅色</code> <code>默认主题</code><br/>
+        默认主题：帘影电影开场之后帘幕拂过、风起入场；水彩浅紫天光里长发随风扬起，人物让位右侧、聊天区大面积留白，主字对比度 15.73:1。
+      </p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./assets/readme/skin-07-velvet-veil.jpg" width="100%" alt="帘影流光 Velvet Veil" />
+      <p>
+        <strong>帘影流光 · Velvet Veil</strong> &nbsp;<code>暗色</code> <code>电影感</code><br/>
+        大小姐从紫色帘幕后探出身来，一道暖金光缝斜切过脸庞；开场光缝沿画中光束劈开，主字对比度 15.75:1。
+      </p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <img src="./assets/readme/skin-01-porcelain-starlight.jpg" width="100%" alt="01 青花星穹 Porcelain Starlight" />
       <p>
-        <strong>01 青花星穹 · Porcelain Starlight</strong> &nbsp;<code>暗色</code> <code>主打旗舰</code><br/>
-        深靛夜空 × 鎏金折扇微光，星轨鎏金描线开场与星尘粒子，实测主字对比度 15.13:1。
+        <strong>01 青花星穹 · Porcelain Starlight</strong> &nbsp;<code>暗色</code> <code>经典旗舰</code><br/>
+        深靛夜空 × 鎏金折扇微光，鎏金勾线 + 青花釉晕开开场，实测主字对比度 15.13:1。
       </p>
     </td>
     <td width="50%" valign="top">
       <img src="./assets/readme/skin-02-cloud-milktea.jpg" width="100%" alt="02 云间茶会 Cloud Milktea" />
       <p>
         <strong>02 云间茶会 · Cloud Milktea</strong> &nbsp;<code>浅色</code> <code>日间护眼</code><br/>
-        「请全国人民喝奶茶」热梗瓷白浅紫主题，Q 版珍珠螺旋聚像开场，对比度 15.88:1 清爽护眼。
+        「请全国人民喝奶茶」热梗瓷白浅紫主题，奶茶旋涡显影 + 珍珠弹跳开场，对比度 15.88:1 清爽护眼。
       </p>
     </td>
   </tr>
@@ -266,14 +308,14 @@ cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause
       <img src="./assets/readme/skin-03-neon-cyber.jpg" width="100%" alt="03 赛博霓虹 Neon Cyber" />
       <p>
         <strong>03 赛博霓虹 · Neon Cyber</strong> &nbsp;<code>暗色</code> <code>机能极客</code><br/>
-        青紫全息折扇 × 机能直角工作台，矩阵光雨激光扫描开场，对比度 16.26:1 极客拉满。
+        青紫全息折扇 × 机能直角工作台，全息扫描 + 切片故障 + 准星锁瞳开场，对比度 16.26:1 极客拉满。
       </p>
     </td>
     <td width="50%" valign="top">
       <img src="./assets/readme/skin-04-sakura-twilight.jpg" width="100%" alt="04 落樱书阁 Sakura Twilight" />
       <p>
         <strong>04 落樱书阁 · Sakura Twilight</strong> &nbsp;<code>暗色</code> <code>浪漫氛围</code><br/>
-        暮樱紫霞与木栏庭院电影光感，漫天发光樱瓣风场聚像开场，柔和温暖不刺目。
+        暮樱紫霞与木栏庭院电影光感，花瓣随风吹过即显色的开场，柔和温暖不刺目。
       </p>
     </td>
   </tr>
@@ -282,20 +324,20 @@ cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause
       <img src="./assets/readme/skin-05-ink-jade.jpg" width="100%" alt="05 墨韵宣纸 Ink Jade" />
       <p>
         <strong>05 墨韵宣纸 · Ink Jade</strong> &nbsp;<code>浅色</code> <code>极简办公</code><br/>
-        新中式宣纸留白 × 青墨笔触与朱砂「千问」古印开场，16.03:1 徽墨对比度，长文办公首选。
+        新中式宣纸留白 × 飞白勾线、墨滴晕染与朱砂「千问」落印开场，16.03:1 徽墨对比度，长文办公首选。
       </p>
     </td>
     <td width="50%" valign="top">
       <img src="./assets/readme/skin-06-amber-atelier.jpg" width="100%" alt="06 暖金夜读 Amber Atelier" />
       <p>
         <strong>06 暖金夜读 · Amber Atelier</strong> &nbsp;<code>暗色</code> <code>深夜沉浸</code><br/>
-        酒红胡桃书房 × 琥珀台灯与黄铜浑天仪微光，萤火光尘开场，越夜越沉浸。
+        酒红胡桃书房 × 琥珀台灯与黄铜浑天仪微光，灯芯点燃照亮书房的开场，越夜越沉浸。
       </p>
     </td>
   </tr>
 </table>
 
-> 想在浏览器里单独预览全部 6 套风格与三幕开场？运行 `python3 preview/serve.py 18441` 后访问 `http://127.0.0.1:18441/preview/`。
+> 想在浏览器里单独预览全部 8 套风格与开场？运行 `python3 preview/serve.py 18441` 后访问 `http://127.0.0.1:18441/preview/`。
 
 ---
 
@@ -311,7 +353,7 @@ my-custom-skin.qwskin.zip
 ├── skin.json                    # 必填：仅需 10 个核心 --ty-* 色值，其余界面变量自动派生
 └── assets/                      # 可选：本地图片（PNG / JPEG / WebP，单张 <= 6 MB，整包 <= 18 MB）
     ├── wallpaper.jpg            # 推荐 16:9 宽屏，主角靠右 65%~85%，左侧留负空间承托文字
-    ├── intro-portrait.png       # 可选：纯透明底 RGBA 立绘（触发全屏描线 + 粒子聚像开场）
+    ├── intro-portrait.png       # 可选（旧版兼容）：没有壁纸时才用；开场默认直接演出 wallpaper.jpg
     ├── mascot-chibi.png         # 可选：右下角 Q 版陪伴挂件（纯透明底 RGBA 裁边）
     └── mascot-fullbody.png      # 可选：右下角正比立绘挂件（纯透明底 RGBA 裁边）
 ```
@@ -330,7 +372,7 @@ my-custom-skin.qwskin.zip
    ├── skin.json
    └── assets/
        ├── wallpaper.jpg          # 推荐 16:9（如 1376x768 或 1920x1080），主角放右侧 65%~85%，左侧留暗/浅负空间承托文字
-       ├── intro-portrait.png     # 可选：纯透明底 RGBA 人物图（触发全屏粒子聚像开场）
+       ├── intro-portrait.png     # 可选（旧版兼容）：没有壁纸时才用
        ├── mascot-chibi.png       # 可选：纯透明底 Q 版立绘（512~640px 裁边）
        └── mascot-fullbody.png    # 可选：纯透明底正比立绘（512x900 裁边）
 
@@ -359,7 +401,7 @@ my-custom-skin.qwskin.zip
 
 | 控制项 / 快捷键 | 说明 |
 |---|---|
-| **皮肤秒切 & DIY 导入** | 一键切换 6 套内置皮肤或回退原版；支持 AI 提示词复制、`.qwskin.zip` / `skin.json` 拖拽预览导入与导出分享 |
+| **皮肤秒切 & DIY 导入** | 一键切换 8 套内置皮肤或回退原版；支持 AI 提示词复制、`.qwskin.zip` / `skin.json` 拖拽预览导入与导出分享 |
 | **全屏开场控制** | 独立开关与频次策略（每次启动 / 每日首次 / 每次刷新），支持随时一键全屏试播 |
 | **交互动效开关** | 鼠标点击光波/粒子、背景悬浮粒子与光轨、2.5D 背景轻视差均可逐项开关，尊重系统 `prefers-reduced-motion` |
 | **视觉精调 & 对比度守卫** | 实时调节壁纸透明度、毛玻璃、阅读遮罩、构图对齐与强调色，内置 WCAG AA 对比度红线检测 |
@@ -407,7 +449,7 @@ qwen-skin-plugin/
 ├── SKILL.md                      # 千问 / AI Agent 直读跨平台自动安装与卸载指令
 ├── AGENTS.md                     # 多 Agent 自动安装与多皮肤扩展约定
 ├── assets/
-│   ├── themes/                   # 6 套原创高清二次元壁纸与透明立绘素材
+│   ├── themes/                   # 主题壁纸与透明立绘素材
 │   └── readme/                   # README 实机截图、主视觉展板与抗升级架构 SVG
 ├── skins/
 │   ├── 01-porcelain-starlight/   # 01 青花星穹（暗色旗舰）
@@ -417,7 +459,7 @@ qwen-skin-plugin/
 │   ├── 05-ink-jade/              # 05 墨韵宣纸（浅色极简）
 │   └── 06-amber-atelier/         # 06 暖金夜读（暗色书房）
 ├── extension/                    # 预构建就绪的 Chromium MV3 扩展包（含皮肤包编解码与 IndexedDB 存储）
-├── preview/                      # 本地 6 套风格交互选型与三幕开场预览工作室
+├── preview/                      # 本地多套风格交互选型与开场预览工作室
 ├── scripts/
 │   ├── cdp-daemon.mjs            # 零依赖跨平台脱离式 CDP 桌面端注入守护与实机自检引擎
 │   ├── install.mjs               # 跨平台零依赖安装与卸载器（macOS / Windows / Linux · Node.js）

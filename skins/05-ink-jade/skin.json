@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ink-jade",
-  "order": 5,
+  "order": 7,
   "name": "墨韵宣纸",
   "subtitle": "浅色水墨 · 极简办公",
   "badge": "高留白极简",
@@ -17,7 +17,15 @@
     "style": "ink",
     "kicker": "LADY QWEN · INK & JADE",
     "title": "墨韵宣纸 · 素卷舒展",
-    "line": "「青墨微染，素卷舒展，敬请落笔。」"
+    "line": "「青墨微染，素卷舒展，敬请落笔。」",
+    "focus": {
+      "x": 0.736,
+      "y": 0.282
+    },
+    "anchor": {
+      "x": 0.62,
+      "y": 0.52
+    }
   },
   "defaults": {
     "wpOpacity": 0.94,

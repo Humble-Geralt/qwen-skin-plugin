@@ -20,7 +20,7 @@
   const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
   const VALID_TOKEN_KEY_RE = /^--(?:ty|qw)-[a-z0-9-]+$/i;
   const FORBIDDEN_CSS_RE = /[;{}<>\\]|\/\*|\burl\s*\(|@import\b|expression\s*\(|javascript\s*:|[\r\n]/i;
-  const VALID_ASSET_SLOTS = ['wallpaper', 'introPortrait', 'mascotChibi', 'mascotFullbody'];
+  const VALID_ASSET_SLOTS = ['wallpaper', 'introImage', 'introPortrait', 'mascotChibi', 'mascotFullbody'];
   const VALID_INTRO_STYLES = new Set([
     'porcelain',
     'porcelain-starlight',
@@ -33,7 +33,11 @@
     'ink',
     'ink-jade',
     'amber',
-    'amber-atelier'
+    'amber-atelier',
+    'veil',
+    'velvet-veil',
+    'breeze',
+    'azure-breeze'
   ]);
   const VALID_PARTICLE_TYPES = new Set(['stardust', 'pearls', 'cyber', 'sakura', 'inkgold', 'embers']);
 
@@ -655,12 +659,29 @@
         : baseGround === 'light'
           ? 'milktea'
           : 'porcelain';
+      const normPoint = pt => {
+        if (!pt || typeof pt !== 'object') return null;
+        const x = Number(pt.x), y = Number(pt.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+      };
       intro = {
         style,
         kicker: String(rawManifest.intro.kicker || `QWEN SKIN · ${id.toUpperCase()}`).trim().slice(0, 64),
         title: String(rawManifest.intro.title || name).trim().slice(0, 40),
         line: String(rawManifest.intro.line || `「${name} 已就绪，开始今天的创作吧！」`).trim().slice(0, 100)
       };
+      const focus = normPoint(rawManifest.intro.focus);
+      const anchor = normPoint(rawManifest.intro.anchor);
+      if (focus) intro.focus = focus;
+      if (anchor) intro.anchor = anchor;
+      if (typeof rawManifest.intro.subtitle === 'string' && rawManifest.intro.subtitle.trim()) {
+        intro.subtitle = rawManifest.intro.subtitle.trim().slice(0, 40);
+      }
+      const wallpaperFocus = normPoint(rawManifest.intro.wallpaperFocus);
+      if (wallpaperFocus) intro.wallpaperFocus = wallpaperFocus;
+      if (rawManifest.intro.bridge === 'curtain' || rawManifest.intro.bridge === 'none') intro.bridge = rawManifest.intro.bridge;
+      if (rawManifest.intro.titleAlign === 'right') intro.titleAlign = 'right';
     }
 
     const accentPresets = Array.isArray(rawManifest.accentPresets) && rawManifest.accentPresets.length
@@ -917,6 +938,7 @@
     const files = [];
     const slotFileNames = {
       wallpaper: 'wallpaper',
+      introImage: 'intro-image',
       introPortrait: 'intro-portrait',
       mascotChibi: 'mascot-chibi',
       mascotFullbody: 'mascot-fullbody'
@@ -995,7 +1017,7 @@ Please create a portable, upgrade-safe **Qwen Desktop / Web Skin Pack** packaged
 ├── skin.json                    # Required manifest (schemaVersion: 1)
 └── assets/                      # Optional local artwork (PNG / JPEG / WebP, <= 6 MB each)
     ├── wallpaper.jpg            # Recommended 16:9 (1920x1080 or 1376x768), hero on right 65%~85%, calm left side for text
-    ├── intro-portrait.png       # Optional transparent RGBA character cutout for fullscreen intro particle convergence
+    ├── intro-portrait.png       # Optional legacy cutout (only used when no wallpaper is shipped; the v2 intro performs on wallpaper.jpg itself)
     ├── mascot-chibi.png         # Optional transparent RGBA chibi corner mascot (512~640px trimmed)
     └── mascot-fullbody.png      # Optional transparent RGBA fullbody corner mascot (512x900 trimmed)
 \`\`\`
@@ -1019,7 +1041,9 @@ Please create a portable, upgrade-safe **Qwen Desktop / Web Skin Pack** packaged
     "style": "porcelain",
     "kicker": "QWEN SKIN · MY THEME",
     "title": "My Custom Skin",
-    "line": "Welcome back! Ready to build something amazing?"
+    "line": "Welcome back! Ready to build something amazing?",
+    "focus": { "x": 0.68, "y": 0.29 },
+    "anchor": { "x": 0.55, "y": 0.45 }
   },
   "defaults": {
     "wpOpacity": 0.88,
@@ -1066,7 +1090,9 @@ Please create a portable, upgrade-safe **Qwen Desktop / Web Skin Pack** packaged
   - Only hex (\`#RRGGBB\`) or \`rgba(...)\` values allowed. Never use \`url(...)\`, \`@import\`, or semicolons.
 - **Artwork & Motion**:
   - \`assets\` slots are all optional — even a single \`wallpaper.jpg\` works cleanly!
-  - \`intro.style\`: \`"porcelain" | "milktea" | "neon" | "sakura" | "ink" | "amber"\`.
+  - \`intro.style\`: \`"veil" | "breeze" | "porcelain" | "milktea" | "neon" | "sakura" | "ink" | "amber"\` — picks the intro signature (slit-of-light / watercolour gust / glaze bloom / milk-tea swirl / glitch scan / petal wind / ink wash / lamp ignition). The intro is performed on \`wallpaper.jpg\` itself and lands pixel-exact on the backdrop.
+  - \`intro.focus\` (optional): the character's eye position in the wallpaper image, normalized 0–1 (\`{ "x": 0.68, "y": 0.29 }\`). Line art starts there and the camera pulls out from it.
+  - \`intro.anchor\` (optional): where the colour reveal bursts from, normalized 0–1 (fan, cup, lamp…).
   - \`particleTheme.type\`: \`"stardust" | "pearls" | "cyber" | "sakura" | "inkgold" | "embers"\`.
   - \`defaults.radiusStyle\`: \`"sharp" | "balanced" | "soft"\`.
   - Max 6 MB per image (PNG / JPEG / WebP only, no SVG), max 18 MB total zip.
@@ -1093,11 +1119,11 @@ My desired Qwen skin theme / character / reference images:
 ├── skin.json                    # 必填清单文件（schemaVersion: 1）
 └── assets/                      # 可选：本地图片资产（仅 PNG / JPEG / WebP，单张 <= 6 MB）
     ├── wallpaper.jpg            # 推荐 16:9 宽屏（如 1920×1080 或 1376×768），主角放右侧 65%~85%，左侧留暗/浅负空间承托文字
-    ├── intro-portrait.png       # 可选：开场粒子聚像人物图（纯透明底 RGBA PNG/WebP，裁边）
+    ├── intro-portrait.png       # 可选（旧版兼容）：仅在没有壁纸时使用；v2 开场直接演出 wallpaper.jpg
     ├── mascot-chibi.png         # 可选：右下角 Q 版陪伴挂件（纯透明底 RGBA PNG/WebP，512~640px 裁边）
     └── mascot-fullbody.png      # 可选：右下角正比立绘挂件（纯透明底 RGBA PNG/WebP，512×900 裁边）
 \`\`\`
-> 提示：\`assets/\` 下所有图片均按需可选——哪怕只生成 1 张 16:9 \`wallpaper.jpg\` 也能完整导入生效；若提供透明底 \`intro-portrait.png\`，开场会自动触发全屏代码描线 + 粒子聚像演出！
+> 提示：\`assets/\` 下所有图片均按需可选——哪怕只生成 1 张 16:9 \`wallpaper.jpg\` 也能完整导入生效；只要有壁纸，开场就会直接在你的壁纸上演出「勾线 → 显影 → 点睛」，最后一帧与壁纸逐像素对齐、主界面原地浮现！
 
 ## 2. \`skin.json\` 完整示例（只需填核心 10 个色值，其余 7 套千问变量自动派生）
 \`\`\`json
@@ -1118,7 +1144,9 @@ My desired Qwen skin theme / character / reference images:
     "style": "porcelain",
     "kicker": "QWEN SKIN · CUSTOM THEME",
     "title": "我的专属皮肤 · 启幕",
-    "line": "「专属主题已就位，今天想一起完成什么大作呢？」"
+    "line": "「专属主题已就位，今天想一起完成什么大作呢？」",
+    "focus": { "x": 0.68, "y": 0.29 },
+    "anchor": { "x": 0.55, "y": 0.45 }
   },
   "defaults": {
     "wpOpacity": 0.88,
@@ -1165,7 +1193,9 @@ My desired Qwen skin theme / character / reference images:
   - 主字 \`--ty-text-primary\` 相对 \`--ty-background-card\` 建议 **≥ 7.0:1**；次字 \`--ty-text-secondary\` 相对 \`--ty-background-base\` **≥ 4.5:1**；主按钮反色字 \`--ty-text-on-inverse\` 相对 \`--ty-theme-primary\` **≥ 4.5:1**。
   - 仅使用 \`#RRGGBB\` 或 \`rgba(...)\`；严禁出现 \`url(...)\`、\`@import\`、\`javascript:\` 或分号。千问的侧栏、模型下拉、工作台、技能广场、Markdown 代码块与独立设置窗口色阶会由引擎自动编译派生。
 - **开场动效、粒子与生图建议**：
-  - \`intro.style\` 可选：\`"porcelain"\`（星轨鎏金）/ \`"milktea"\`（珍珠水墨）/ \`"neon"\`（赛博扫描）/ \`"sakura"\`（落樱风场）/ \`"ink"\`（宣纸朱印）/ \`"amber"\`（暖金萤火）。
+  - \`intro.style\` 可选：\`"veil"\`（暗场光缝劈开 · 适合暗色电影感壁纸）/ \`"breeze"\`（风吹水彩铺开 · 适合浅色水彩壁纸）/ \`"porcelain"\`（星座勾线 · 青花釉晕开）/ \`"milktea"\`（拉花流线 · 奶茶旋涡 · 珍珠落下）/ \`"neon"\`（全息扫描 · 切片故障 · 准星锁瞳）/ \`"sakura"\`（落樱风吹显色 · 暮光斜扫）/ \`"ink"\`（飞白勾线 · 墨滴晕染 · 朱砂落印）/ \`"amber"\`（灯芯点燃 · 暖光圈照亮）。
+  - \`intro.focus\`（可选）：壁纸里大小姐**眼睛**的位置（按壁纸原图归一化 0~1），勾线从这里出发、镜头从这里拉远。
+  - \`intro.anchor\`（可选）：显影的爆发点（折扇 / 奶茶杯 / 台灯等），同样归一化 0~1。
   - \`particleTheme.type\` 可选：\`"stardust"\` / \`"pearls"\` / \`"cyber"\` / \`"sakura"\` / \`"inkgold"\` / \`"embers"\`。
   - \`defaults.radiusStyle\` 可选：\`"sharp"\`（机能直角）/ \`"balanced"\`（经典平衡）/ \`"soft"\`（柔和圆润）。
   - **16:9 壁纸构图秘籍**：把画面主角放在右侧 65%~85%，左侧保持干净深色（暗皮）或干净浅色留白（浅皮），并将 \`defaults.wpPosX\` 设为 \`80~85\`，保证聊天文字永远清晰可读。

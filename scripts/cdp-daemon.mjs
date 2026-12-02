@@ -533,7 +533,7 @@ export function buildInjectionBundle(extDir, assetBaseUrl = '') {
   if (catalog && Array.isArray(catalog.skins)) {
     for (const skin of catalog.skins) {
       if (!skin || !skin.assets) continue;
-      for (const key of ['wallpaper', 'mascotFullbody', 'mascotChibi', 'introPortrait']) {
+      for (const key of ['wallpaper', 'introImage', 'mascotFullbody', 'mascotChibi', 'introPortrait']) {
         const rel = skin.assets[key];
         if (!rel || typeof rel !== 'string') continue;
         const clean = rel.replace(/^\.?\//, '');

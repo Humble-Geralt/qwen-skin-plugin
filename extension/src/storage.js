@@ -22,7 +22,8 @@
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
-    activeSkinId: 'porcelain-starlight',
+    // '' = follow the bundled catalog's defaultSkinId (first skin by `order`)
+    activeSkinId: '',
     introEnabled: true,
     introFrequency: 'session',
     clickEffects: true,

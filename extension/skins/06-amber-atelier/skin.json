@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "amber-atelier",
-  "order": 6,
+  "order": 8,
   "name": "暖金夜读",
   "subtitle": "星辰书房 · 暖暗书桌",
   "badge": "深夜沉浸",
@@ -17,17 +17,25 @@
     "style": "amber",
     "kicker": "LADY QWEN · AMBER ATELIER",
     "title": "暖金夜读 · 执灯相伴",
-    "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」"
+    "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」",
+    "focus": {
+      "x": 0.712,
+      "y": 0.3
+    },
+    "anchor": {
+      "x": 0.965,
+      "y": 0.48
+    }
   },
   "defaults": {
     "wpOpacity": 0.88,
     "wpBlur": 0,
-    "surfaceOpacity": 0.80,
+    "surfaceOpacity": 0.8,
     "scrimOpacity": 0.72,
     "wpPosX": 82,
     "radiusStyle": "soft",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true

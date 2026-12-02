@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "id": "porcelain-starlight",
-  "order": 1,
+  "order": 3,
   "name": "青花星穹",
   "subtitle": "蓝金国风 · 暗色旗舰",
-  "badge": "首套主打",
+  "badge": "经典旗舰",
   "baseGround": "dark",
   "description": "深靛青花星穹 × 鎏金折扇微光，左侧星夜柔和承托文字，千问大小姐优雅执扇陪伴右侧。",
   "assets": {
@@ -17,17 +17,25 @@
     "style": "porcelain-starlight",
     "kicker": "LADY QWEN · PORCELAIN STARLIGHT",
     "title": "青花星穹 · 执扇启卷",
-    "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」"
+    "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」",
+    "focus": {
+      "x": 0.686,
+      "y": 0.272
+    },
+    "anchor": {
+      "x": 0.55,
+      "y": 0.42
+    }
   },
   "defaults": {
     "wpOpacity": 0.86,
     "wpBlur": 0,
-    "surfaceOpacity": 0.80,
+    "surfaceOpacity": 0.8,
     "scrimOpacity": 0.72,
     "wpPosX": 82,
     "radiusStyle": "soft",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true

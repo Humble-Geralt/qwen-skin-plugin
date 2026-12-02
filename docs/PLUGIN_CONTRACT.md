@@ -51,7 +51,9 @@
     "style": "porcelain-starlight",
     "kicker": "LADY QWEN · PORCELAIN STARLIGHT",
     "title": "青花星穹 · 执扇启卷",
-    "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」"
+    "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」",
+    "focus": { "x": 0.686, "y": 0.272 },
+    "anchor": { "x": 0.55, "y": 0.42 }
   },
   "defaults": {
     "wpOpacity": 0.86,
@@ -111,6 +113,17 @@
 }
 ```
 
+### `intro` 字段（开场 v2 ·「终帧即壁纸」）
+
+| 字段 | 说明 |
+|---|---|
+| `style` | 开场签名手法：`porcelain`（星座勾线 · 青花釉）/ `milktea`（拉花 · 奶茶旋涡 · 珍珠）/ `neon`（全息扫描 · 切片故障 · 准星）/ `sakura`（落樱风显色）/ `ink`（飞白 · 墨晕 · 朱印）/ `amber`（灯芯点燃 · 暖光圈）；也接受完整皮肤 ID 别名 |
+| `kicker` / `title` / `line` | 落款文案；`title` 中 `·` 之后的部分作为副标题 |
+| `focus` | 可选，壁纸原图中大小姐**眼睛**的位置（0~1 归一化），勾线从这里出发、镜头从这里拉远 |
+| `anchor` | 可选，显影爆发点（折扇 / 奶茶杯 / 台灯，0~1 归一化） |
+
+开场直接演出 `assets.wallpaper`，并按壁纸层相同的 `inset: -4%`、`object-position: wpPosX% 38%`、`wpOpacity` 取景，因此最后一帧与壁纸逐像素对齐；`introPortrait` 仅在皮肤没有壁纸时作为旧版兜底。
+
 构建后，`extension/skins/index.json` 的结构为：
 ```json
 {
@@ -152,7 +165,7 @@ const DEFAULT_SETTINGS = {
 - `updateSettings(partial)` -> `Promise<Settings>`（持久化并实时生效）
 - `setSkinOverride(skinId, key, value)` -> `Promise<Settings>`
 - `resetSkinOverrides(skinId)` -> `Promise<Settings>`
-- `playIntro(skinId?)` -> `void`（立即在全屏 100vw × 100vh 播放该皮肤的代码绘人+粒子聚像开场）
+- `playIntro(skinId?)` -> `void`（立即在全屏 100vw × 100vh 播放该皮肤的「终帧即壁纸」五拍开场：勾线 → 显影 → 点睛 → 主界面分层浮现）
 - `openSettings()` / `closeSettings()` / `toggleSettings()` -> `void`
 - `emergencyDisable()` -> `Promise<void>`（`⌘⇧0` 一键关闭皮肤回退原版，防极端改版卡死）
 - `subscribe(listener)` -> `() => void`

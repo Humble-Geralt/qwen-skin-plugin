@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "cloud-milktea",
-  "order": 2,
+  "order": 4,
   "name": "云间茶会",
   "subtitle": "浅色瓷白 · 奶茶热梗",
   "badge": "日间护眼",
@@ -17,10 +17,18 @@
     "style": "milktea",
     "kicker": "LADY QWEN · CLOUD MILK-TEA SALON",
     "title": "云间茶会 · 灵感满杯",
-    "line": "「今天也请喝一杯冰镇青花珍珠奶茶吧 🧋」"
+    "line": "「千问帮我——先来一杯奶茶，再一起开工 🧋」",
+    "focus": {
+      "x": 0.672,
+      "y": 0.292
+    },
+    "anchor": {
+      "x": 0.505,
+      "y": 0.6
+    }
   },
   "defaults": {
-    "wpOpacity": 0.90,
+    "wpOpacity": 0.9,
     "wpBlur": 0,
     "surfaceOpacity": 0.82,
     "scrimOpacity": 0.56,

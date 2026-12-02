@@ -1,14 +1,219 @@
 {
   "version": 1,
-  "defaultSkinId": "porcelain-starlight",
+  "defaultSkinId": "azure-breeze",
   "skins": [
     {
       "schemaVersion": 1,
-      "id": "porcelain-starlight",
+      "id": "azure-breeze",
       "order": 1,
+      "name": "风起青岚",
+      "subtitle": "水彩青岚 · 清爽浅色",
+      "badge": "默认主打",
+      "baseGround": "light",
+      "description": "开场：千问大小姐从紫色帘幕后探出身来，一道光缝劈开画面；帘幕拂过之后，风起青岚——水彩天光里长发随风扬起，进入清爽护眼的浅色工作台。",
+      "assets": {
+        "wallpaper": "skins/08-azure-breeze/assets/wallpaper.jpg",
+        "introImage": "skins/08-azure-breeze/assets/intro.jpg",
+        "mascotChibi": "skins/08-azure-breeze/assets/mascot-chibi.png",
+        "mascotFullbody": "skins/08-azure-breeze/assets/mascot-fullbody.png"
+      },
+      "intro": {
+        "style": "veil",
+        "bridge": "curtain",
+        "titleAlign": "right",
+        "kicker": "LADY QWEN · 千问大小姐",
+        "title": "千问大小姐 · 驾到",
+        "line": "「千问帮我？——当然。风起了，我们开工吧。」",
+        "focus": {
+          "x": 0.37,
+          "y": 0.44
+        },
+        "anchor": {
+          "x": 0.1,
+          "y": 0.74
+        },
+        "wallpaperFocus": {
+          "x": 0.785,
+          "y": 0.3
+        }
+      },
+      "defaults": {
+        "wpOpacity": 0.97,
+        "wpBlur": 0,
+        "surfaceOpacity": 0.82,
+        "scrimOpacity": 0.38,
+        "wpPosX": 92,
+        "radiusStyle": "soft",
+        "mascotMode": "none",
+        "mascotOpacity": 0.92,
+        "particles": true,
+        "clickEffects": true,
+        "parallax": true
+      },
+      "particleTheme": {
+        "type": "sakura",
+        "colors": [
+          "#c3b8ff",
+          "#e9d6ff",
+          "#ffd6ea"
+        ],
+        "count": 22
+      },
+      "tokens": {
+        "--ty-theme-primary": "#4e5fd6",
+        "--ty-color-primary": "#4e5fd6",
+        "--ty-text-theme": "#4455c8",
+        "--ty-text-link": "#4455c8",
+        "--ty-background-base": "#f7f6fc",
+        "--ty-color-bg-base": "#f7f6fc",
+        "--ty-background-primary": "#ffffff",
+        "--ty-background-pc-sidebar": "#eeedf9",
+        "--ty-background-area": "#ffffff",
+        "--ty-background-card": "#ffffff",
+        "--ty-background-answer-card": "#ffffff",
+        "--ty-background-input": "#ffffff",
+        "--ty-background-pop": "#ffffff",
+        "--ty-background-floating": "#ffffff",
+        "--ty-background-menu": "#ffffff",
+        "--ty-background-capsule": "#ffffff",
+        "--ty-background-setting": "#faf9fe",
+        "--ty-background-user-query": "#e5e8fd",
+        "--ty-background-button": "#4e5fd6",
+        "--ty-background-button-hover": "#3f4fc4",
+        "--ty-background-black-button": "#4e5fd6",
+        "--ty-text-primary": "#1c2042",
+        "--ty-text-line-base": "#1c2042",
+        "--ty-color-text-line": "#1c2042",
+        "--ty-text-secondary": "#454b76",
+        "--ty-text-caption": "#565c84",
+        "--ty-text-on-inverse": "#ffffff",
+        "--ty-line-border": "rgba(78, 95, 214, 0.16)",
+        "--ty-line-capsule": "rgba(78, 95, 214, 0.14)",
+        "--ty-line-heavier": "rgba(78, 95, 214, 0.34)",
+        "--ty-line-theme": "rgba(78, 95, 214, 0.65)",
+        "--ty-background-option-on": "rgba(78, 95, 214, 0.12)",
+        "--ty-background-tag": "rgba(78, 95, 214, 0.09)",
+        "--ty-background-hover": "rgba(78, 95, 214, 0.07)"
+      },
+      "accentPresets": [
+        "#4e5fd6",
+        "#8a6be0",
+        "#3f9fd8",
+        "#d0679f",
+        "#3fae8f"
+      ],
+      "mascotLines": [
+        "风起啦，灵感也跟着来了～",
+        "千问帮我，今天也一起把事情办漂亮 🌬️",
+        "按 ⌘⇧K 可以随时调整壁纸透明度哦"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "velvet-veil",
+      "order": 2,
+      "name": "帘影流光",
+      "subtitle": "紫幔光缝 · 电影暗色",
+      "badge": "电影暗色",
+      "baseGround": "dark",
+      "description": "千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝斜切过脸庞。深紫暗场稳稳托住左侧文字，电影感拉满。",
+      "assets": {
+        "wallpaper": "skins/07-velvet-veil/assets/wallpaper.jpg",
+        "mascotChibi": "skins/07-velvet-veil/assets/mascot-chibi.png",
+        "mascotFullbody": "skins/07-velvet-veil/assets/mascot-fullbody.png"
+      },
+      "intro": {
+        "style": "veil",
+        "kicker": "LADY QWEN · VELVET VEIL",
+        "title": "帘影流光 · 千问帮我",
+        "line": "「帘子拉开了——今天想让大小姐帮你搞定什么？」",
+        "focus": {
+          "x": 0.672,
+          "y": 0.44
+        },
+        "anchor": {
+          "x": 0.1,
+          "y": 0.12
+        }
+      },
+      "defaults": {
+        "wpOpacity": 0.92,
+        "wpBlur": 0,
+        "surfaceOpacity": 0.8,
+        "scrimOpacity": 0.62,
+        "wpPosX": 86,
+        "radiusStyle": "soft",
+        "mascotMode": "none",
+        "mascotOpacity": 0.9,
+        "particles": true,
+        "clickEffects": true,
+        "parallax": true
+      },
+      "particleTheme": {
+        "type": "stardust",
+        "colors": [
+          "#f3c77a",
+          "#c9b6ff",
+          "#fff1d6"
+        ],
+        "count": 26
+      },
+      "tokens": {
+        "--ty-theme-primary": "#efb862",
+        "--ty-color-primary": "#efb862",
+        "--ty-text-theme": "#f3c77a",
+        "--ty-text-link": "#bfaeff",
+        "--ty-background-base": "#120d1c",
+        "--ty-color-bg-base": "#120d1c",
+        "--ty-background-primary": "#1b1429",
+        "--ty-background-pc-sidebar": "#0d0915",
+        "--ty-background-area": "#1a1328",
+        "--ty-background-card": "#1d162d",
+        "--ty-background-answer-card": "#1b1429",
+        "--ty-background-input": "#1a1328",
+        "--ty-background-pop": "#1a1329",
+        "--ty-background-floating": "#1a1329",
+        "--ty-background-menu": "#171124",
+        "--ty-background-capsule": "#241a37",
+        "--ty-background-setting": "#150f21",
+        "--ty-background-user-query": "#34264e",
+        "--ty-background-button": "#efb862",
+        "--ty-background-button-hover": "#f6c97f",
+        "--ty-background-black-button": "#efb862",
+        "--ty-text-primary": "#f7f1ff",
+        "--ty-text-line-base": "#f7f1ff",
+        "--ty-color-text-line": "#f7f1ff",
+        "--ty-text-secondary": "#d5cae8",
+        "--ty-text-caption": "#a597bd",
+        "--ty-text-on-inverse": "#1b1206",
+        "--ty-line-border": "rgba(239, 184, 98, 0.22)",
+        "--ty-line-capsule": "rgba(191, 174, 255, 0.20)",
+        "--ty-line-heavier": "rgba(239, 184, 98, 0.44)",
+        "--ty-line-theme": "rgba(239, 184, 98, 0.72)",
+        "--ty-background-option-on": "rgba(239, 184, 98, 0.15)",
+        "--ty-background-tag": "rgba(191, 174, 255, 0.16)",
+        "--ty-background-hover": "rgba(191, 174, 255, 0.10)"
+      },
+      "accentPresets": [
+        "#efb862",
+        "#bfaeff",
+        "#e88fb8",
+        "#7fb6ff",
+        "#9be0c8"
+      ],
+      "mascotLines": [
+        "帘子拉开啦，今天也请多指教～",
+        "千问帮我？当然，大小姐随叫随到 ✨",
+        "按 ⌘⇧K 可以随时换回其他皮肤哦"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "porcelain-starlight",
+      "order": 3,
       "name": "青花星穹",
       "subtitle": "蓝金国风 · 暗色旗舰",
-      "badge": "首套主打",
+      "badge": "经典旗舰",
       "baseGround": "dark",
       "description": "深靛青花星穹 × 鎏金折扇微光，左侧星夜柔和承托文字，千问大小姐优雅执扇陪伴右侧。",
       "assets": {
@@ -21,7 +226,15 @@
         "style": "porcelain-starlight",
         "kicker": "LADY QWEN · PORCELAIN STARLIGHT",
         "title": "青花星穹 · 执扇启卷",
-        "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」"
+        "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」",
+        "focus": {
+          "x": 0.686,
+          "y": 0.272
+        },
+        "anchor": {
+          "x": 0.55,
+          "y": 0.42
+        }
       },
       "defaults": {
         "wpOpacity": 0.86,
@@ -97,7 +310,7 @@
     {
       "schemaVersion": 1,
       "id": "cloud-milktea",
-      "order": 2,
+      "order": 4,
       "name": "云间茶会",
       "subtitle": "浅色瓷白 · 奶茶热梗",
       "badge": "日间护眼",
@@ -113,7 +326,15 @@
         "style": "milktea",
         "kicker": "LADY QWEN · CLOUD MILK-TEA SALON",
         "title": "云间茶会 · 灵感满杯",
-        "line": "「今天也请喝一杯冰镇青花珍珠奶茶吧 🧋」"
+        "line": "「千问帮我——先来一杯奶茶，再一起开工 🧋」",
+        "focus": {
+          "x": 0.672,
+          "y": 0.292
+        },
+        "anchor": {
+          "x": 0.505,
+          "y": 0.6
+        }
       },
       "defaults": {
         "wpOpacity": 0.9,
@@ -189,7 +410,7 @@
     {
       "schemaVersion": 1,
       "id": "neon-cyber",
-      "order": 3,
+      "order": 5,
       "name": "赛博霓虹",
       "subtitle": "全息国风 · 机能极客",
       "badge": "炫酷吸睛",
@@ -205,7 +426,15 @@
         "style": "neon",
         "kicker": "QWEN.OS // NEURAL LINK V5.3",
         "title": "赛博霓虹 · 链路激活",
-        "line": "「> 全息折扇矩阵校准完毕，欢迎回到未来工作台_」"
+        "line": "「> 链路已锁定。大小姐驾到，今天也帮你搞定一切_」",
+        "focus": {
+          "x": 0.652,
+          "y": 0.29
+        },
+        "anchor": {
+          "x": 0.85,
+          "y": 0.37
+        }
       },
       "defaults": {
         "wpOpacity": 0.88,
@@ -281,7 +510,7 @@
     {
       "schemaVersion": 1,
       "id": "sakura-twilight",
-      "order": 4,
+      "order": 6,
       "name": "落樱书阁",
       "subtitle": "暮霞绯粉 · 电影唯美",
       "badge": "浪漫氛围",
@@ -297,7 +526,15 @@
         "style": "sakura",
         "kicker": "LADY QWEN · SAKURA TWILIGHT",
         "title": "落樱书阁 · 暮霞初起",
-        "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」"
+        "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」",
+        "focus": {
+          "x": 0.706,
+          "y": 0.282
+        },
+        "anchor": {
+          "x": 0.62,
+          "y": 0.48
+        }
       },
       "defaults": {
         "wpOpacity": 0.88,
@@ -373,7 +610,7 @@
     {
       "schemaVersion": 1,
       "id": "ink-jade",
-      "order": 5,
+      "order": 7,
       "name": "墨韵宣纸",
       "subtitle": "浅色水墨 · 极简办公",
       "badge": "高留白极简",
@@ -389,7 +626,15 @@
         "style": "ink",
         "kicker": "LADY QWEN · INK & JADE",
         "title": "墨韵宣纸 · 素卷舒展",
-        "line": "「青墨微染，素卷舒展，敬请落笔。」"
+        "line": "「青墨微染，素卷舒展，敬请落笔。」",
+        "focus": {
+          "x": 0.736,
+          "y": 0.282
+        },
+        "anchor": {
+          "x": 0.62,
+          "y": 0.52
+        }
       },
       "defaults": {
         "wpOpacity": 0.94,
@@ -465,7 +710,7 @@
     {
       "schemaVersion": 1,
       "id": "amber-atelier",
-      "order": 6,
+      "order": 8,
       "name": "暖金夜读",
       "subtitle": "星辰书房 · 暖暗书桌",
       "badge": "深夜沉浸",
@@ -481,7 +726,15 @@
         "style": "amber",
         "kicker": "LADY QWEN · AMBER ATELIER",
         "title": "暖金夜读 · 执灯相伴",
-        "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」"
+        "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」",
+        "focus": {
+          "x": 0.712,
+          "y": 0.3
+        },
+        "anchor": {
+          "x": 0.965,
+          "y": 0.48
+        }
       },
       "defaults": {
         "wpOpacity": 0.88,

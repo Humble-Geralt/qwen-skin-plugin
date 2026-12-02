@@ -486,9 +486,9 @@
       if (!target.intro) {
         const hasAnyPortrait =
           target.assets &&
-          (target.assets.introPortrait || target.assets.mascotFullbody || target.assets.mascotChibi);
+          (target.assets.wallpaper || target.assets.introPortrait || target.assets.mascotFullbody || target.assets.mascotChibi);
         if (!hasAnyPortrait) {
-          showToast('当前自定义皮肤未配置开场动画立绘素材（可打包 introPortrait 后体验开场演出）');
+          showToast('当前自定义皮肤没有壁纸或立绘素材，无法播放开场演出（打包 wallpaper.jpg 即可体验）');
           return;
         }
         target = {
@@ -977,7 +977,7 @@
     settings = loadedSettings;
 
     // Validate activeSkinId against loaded catalog
-    if (settings.activeSkinId !== 'native' && !findSkinById(settings.activeSkinId)) {
+    if (!settings.activeSkinId || (settings.activeSkinId !== 'native' && !findSkinById(settings.activeSkinId))) {
       settings.activeSkinId = defaultSkinId;
     }
 

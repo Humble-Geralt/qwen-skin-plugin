@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "sakura-twilight",
-  "order": 4,
+  "order": 6,
   "name": "落樱书阁",
   "subtitle": "暮霞绯粉 · 电影唯美",
   "badge": "浪漫氛围",
@@ -17,17 +17,25 @@
     "style": "sakura",
     "kicker": "LADY QWEN · SAKURA TWILIGHT",
     "title": "落樱书阁 · 暮霞初起",
-    "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」"
+    "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」",
+    "focus": {
+      "x": 0.706,
+      "y": 0.282
+    },
+    "anchor": {
+      "x": 0.62,
+      "y": 0.48
+    }
   },
   "defaults": {
     "wpOpacity": 0.88,
     "wpBlur": 0,
-    "surfaceOpacity": 0.80,
+    "surfaceOpacity": 0.8,
     "scrimOpacity": 0.68,
     "wpPosX": 82,
     "radiusStyle": "soft",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true

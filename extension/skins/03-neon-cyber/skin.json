@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "neon-cyber",
-  "order": 3,
+  "order": 5,
   "name": "赛博霓虹",
   "subtitle": "全息国风 · 机能极客",
   "badge": "炫酷吸睛",
@@ -17,7 +17,15 @@
     "style": "neon",
     "kicker": "QWEN.OS // NEURAL LINK V5.3",
     "title": "赛博霓虹 · 链路激活",
-    "line": "「> 全息折扇矩阵校准完毕，欢迎回到未来工作台_」"
+    "line": "「> 链路已锁定。大小姐驾到，今天也帮你搞定一切_」",
+    "focus": {
+      "x": 0.652,
+      "y": 0.29
+    },
+    "anchor": {
+      "x": 0.85,
+      "y": 0.37
+    }
   },
   "defaults": {
     "wpOpacity": 0.88,
@@ -27,7 +35,7 @@
     "wpPosX": 82,
     "radiusStyle": "sharp",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true

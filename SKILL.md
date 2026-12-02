@@ -1,6 +1,6 @@
 ---
 name: qwen-skin-installer
-description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问网页版一键安装「千问大小姐」抗升级换肤插件（内置 6 套深浅主题 + 零侵入 CDP 桌面端注入 + 全屏代码绘人开场动画 + Shadow DOM 设置中心 + DIY .qwskin.zip 导入导出）。当用户把本 GitHub 仓库链接发给千问或任意 AI Agent 要求「安装千问皮肤 / 换上千问大小姐同款皮肤」时触发执行。
+description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问网页版一键安装「千问大小姐」抗升级换肤插件（内置 8 套深浅主题 + 零侵入 CDP 桌面端注入 + 全屏代码绘人开场动画 + Shadow DOM 设置中心 + DIY .qwskin.zip 导入导出）。当用户把本 GitHub 仓库链接发给千问或任意 AI Agent 要求「安装千问皮肤 / 换上千问大小姐同款皮肤」时触发执行。
 ---
 
 # 千问 / AI Agent 自动安装指令（跨平台：macOS / Windows / Linux）
@@ -25,7 +25,7 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 - **全平台备选（Python 3）**：macOS/Linux `python3 scripts/install.py --json` ｜ Windows `python scripts\install.py --json`
 
 执行完成后会返回 JSON 摘要（含 `launcherPath`、`relaunchCommand`、`statusCommand`、`nodeAvailable`），并自动部署：
-- `~/.qianwen-skins/extension/`（6 套皮肤运行时与资产，浏览器网页版亦可直接加载）
+- `~/.qianwen-skins/extension/`（8 套皮肤运行时与资产，浏览器网页版亦可直接加载）
 - `~/.qianwen-skins/cdp-daemon.mjs`（零依赖 CDP 桌面注入与自检守护进程）
 - 对应平台的纯英文一键启动器（macOS `launch-qianwen-skin.command` / Windows `launch-qianwen-skin.bat` / Linux `launch-qianwen-skin.sh`）
 
@@ -44,7 +44,7 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
   仅当返回 JSON 中 `"ok": true` 且 `pages` 中出现 `injected: true` 与 `hasEntryButton: true`（开启皮肤时含 `hasBackdrop: true`）时，才向用户确认注入成功！若千问安装在非默认路径，可通过环境变量 `QW_SKIN_QIANWEN_BIN` 指定可执行文件路径；若 19222 端口被占用，可通过 `QW_SKIN_CDP_PORT=19223` 切换端口。
 
 ## Step 4：常用快捷键、切换皮肤与 DIY 导入
-- **`⌘⇧K`**（Windows / Linux：**`Ctrl+Shift+K`**）：打开或关闭「外观与皮肤」独立设置中心（也可从左下角悬浮按钮进入），自由切换 **6 套官方皮肤**（青花星穹、云间茶会、赛博霓虹、落樱书阁、墨韵宣纸、暖金夜读），或在「自定义与外部皮肤包（DIY）」区一键复制 AI 制作提示词、拖入/导入 `.qwskin.zip` / `skin.json` 皮肤包；
+- **`⌘⇧K`**（Windows / Linux：**`Ctrl+Shift+K`**）：打开或关闭「外观与皮肤」独立设置中心（也可从左下角悬浮按钮进入），自由切换 **8 套官方皮肤**（默认帘影流光、风起青岚、青花星穹、云间茶会、赛博霓虹、落樱书阁、墨韵宣纸、暖金夜读），或在「自定义与外部皮肤包（DIY）」区一键复制 AI 制作提示词、拖入/导入 `.qwskin.zip` / `skin.json` 皮肤包；
 - **`⌘⇧0`**（Windows / Linux：**`Ctrl+Shift+0`**）：紧急熔断，一键关闭皮肤瞬间恢复原版千问；
 - **`Esc`**：跳过正在播放的全屏代码绘人开场动画。
 

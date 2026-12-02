@@ -36,7 +36,11 @@
     'ink-jade': 'ink',
     ink: 'ink',
     'amber-atelier': 'amber',
-    amber: 'amber'
+    amber: 'amber',
+    'velvet-veil': 'veil',
+    veil: 'veil',
+    'azure-breeze': 'breeze',
+    breeze: 'breeze'
   };
 
   let mounted = false;
@@ -1492,39 +1496,66 @@
 
     const onIntroComplete = () => {
       finishIntroHost();
-      if (enabled && currentSettings && currentSettings.clickEffects) {
-        triggerBurst((window.innerWidth || 1280) * 0.56, (window.innerHeight || 800) * 0.52, {
-          power: 1.5,
-          count: 28,
-          radius: 150
-        });
-      }
       if (typeof opts.onDone === 'function') {
         opts.onDone();
       }
     };
 
-    resolveSafePortraitUrl(resolvedPortrait)
-      .then(safePortraitUrl => {
+    // v2 "final frame = wallpaper": the engine performs on the very wallpaper the
+    // backdrop layer shows, framed with the same inset / object-position / opacity.
+    const tuning = currentTuning || skin.defaults || {};
+    const rawWallpaper = skin.assets && skin.assets.wallpaper ? resolver(skin.assets.wallpaper) : '';
+    const ground = skin.baseGround === 'light' ? 'light' : 'dark';
+    const baseBg =
+      (skin.tokens && skin.tokens['--ty-background-base']) || (ground === 'light' ? '#f7f6fc' : '#0e1224');
+
+    const rawIntroImage = skin.assets && skin.assets.introImage ? resolver(skin.assets.introImage) : '';
+    Promise.all([
+      resolveSafePortraitUrl(rawWallpaper),
+      resolveSafePortraitUrl(resolvedPortrait),
+      resolveSafePortraitUrl(rawIntroImage)
+    ])
+      .then(([safeWallpaperUrl, safePortraitUrl, safeIntroImageUrl]) => {
         if (!introPlaying) return;
+        const intro = skin.intro || {};
         const cfg = {
           style: styleKey,
           character: safePortraitUrl,
-          kicker: skin.intro.kicker || 'LADY QWEN',
-          title: skin.intro.title || skin.name || '千问大小姐',
-          line: skin.intro.line || '',
-          ground: skin.baseGround === 'light' ? 'light' : 'dark',
+          wallpaper: safeWallpaperUrl
+            ? {
+                src: safeWallpaperUrl,
+                posX: Number(tuning.wpPosX ?? 82),
+                posY: 38,
+                inset: 0.04,
+                opacity: Number(tuning.wpOpacity ?? 0.86),
+                blur: Number(tuning.wpBlur ?? 0),
+                base: baseBg
+              }
+            : null,
+          // with a dedicated intro image, focus/anchor describe that image; the wallpaper keeps its own focus
+          introImage: safeIntroImageUrl
+            ? { src: safeIntroImageUrl, focus: intro.focus || null, anchor: intro.anchor || null, centerX: intro.centerX, centerY: intro.centerY }
+            : null,
+          bridge: intro.bridge || (safeIntroImageUrl ? 'curtain' : null),
+          titleAlign: intro.titleAlign === 'right' ? 'right' : 'left',
+          focus: safeIntroImageUrl ? intro.wallpaperFocus || null : intro.focus || null,
+          anchors: !safeIntroImageUrl && intro.anchor ? { a: intro.anchor } : null,
+          kicker: intro.kicker || 'LADY QWEN',
+          title: intro.title || skin.name || '千问大小姐',
+          subtitle: intro.subtitle || '',
+          line: intro.line || '',
+          ground,
           accent: (skin.tokens && skin.tokens['--ty-theme-primary']) || '#e5b969'
         };
 
         const engine = getExternalIntroEngine();
-        if (engine && typeof engine.play === 'function' && safePortraitUrl) {
+        if (engine && typeof engine.play === 'function' && (safeWallpaperUrl || safePortraitUrl || safeIntroImageUrl)) {
           try {
             engine.play(introStage, cfg, {
-              focus: {
-                x: (window.innerWidth || 1280) * 0.55,
-                y: (window.innerHeight || 800) * 0.5
-              },
+              timeScale: opts.timeScale,
+              cues: opts.cues,
+              clean: opts.clean,
+              onExit: () => beginIntroHandoff(),
               onDone: onIntroComplete
             });
             return;
@@ -1538,6 +1569,70 @@
       .catch(() => {
         onIntroComplete();
       });
+  }
+
+  /* ========================================================================
+     Intro → UI handoff: the intro canvas fades over a pixel-identical wallpaper
+     while the host UI enters in layers (sidebar glides, composer rises).
+     Only transform / opacity / filter are animated; everything is removed after.
+     ======================================================================== */
+  const ENTRANCE_STYLE_ID = 'qw-skin-intro-entrance';
+  const ENTRANCE_CLASS = 'qk-intro-enter';
+  let entranceTimer = 0;
+  const ENTRANCE_CSS = `
+@keyframes qk-enter-side { from { opacity: 0; transform: translate3d(-28px,0,0); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes qk-enter-main { from { opacity: 0; } to { opacity: 1; } }
+@keyframes qk-enter-rise { 0% { opacity: 0; transform: translate3d(0,30px,0) scale(.97); filter: blur(6px); } 70% { opacity: 1; transform: translate3d(0,-3px,0) scale(1.004); filter: none; } 100% { opacity: 1; transform: none; filter: none; } }
+html.${ENTRANCE_CLASS} aside:not([data-snapshot-workbench-detail-panel="true"]):not(aside aside) {
+  animation: qk-enter-side .78s cubic-bezier(.2,.8,.2,1) both;
+}
+html.${ENTRANCE_CLASS} #qw-chat-content,
+html.${ENTRANCE_CLASS} body > #root main {
+  animation: qk-enter-main .7s ease .08s both;
+}
+html.${ENTRANCE_CLASS} [data-chat-input-shell="true"],
+html.${ENTRANCE_CLASS} body > #root main .composer-box {
+  animation: qk-enter-rise .9s cubic-bezier(.22,1,.36,1) .2s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.${ENTRANCE_CLASS} * { animation: none !important; }
+}`;
+
+  function beginIntroHandoff() {
+    if (typeof document === 'undefined') return;
+    // let the user interact immediately while the curtain fades
+    if (introHost) introHost.style.pointerEvents = 'none';
+    // restart the wallpaper breathing so it sits exactly at scale(1) under the fading canvas
+    if (wpImg) {
+      wpImg.style.animation = 'none';
+      void wpImg.offsetWidth;
+      wpImg.style.animation = '';
+    }
+    if (enabled && ambientDriver && typeof ambientDriver.pause === 'function') {
+      ambientDriver.pause(false);
+    }
+    const docEl = document.documentElement;
+    let st = document.getElementById(ENTRANCE_STYLE_ID);
+    if (!st) {
+      st = document.createElement('style');
+      st.id = ENTRANCE_STYLE_ID;
+      st.textContent = ENTRANCE_CSS;
+      (document.head || docEl).appendChild(st);
+    }
+    docEl.classList.remove(ENTRANCE_CLASS);
+    void docEl.offsetWidth;
+    docEl.classList.add(ENTRANCE_CLASS);
+    clearTimeout(entranceTimer);
+    entranceTimer = setTimeout(endIntroHandoff, 1400);
+  }
+
+  function endIntroHandoff() {
+    clearTimeout(entranceTimer);
+    entranceTimer = 0;
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.remove(ENTRANCE_CLASS);
+    const st = document.getElementById(ENTRANCE_STYLE_ID);
+    if (st) st.remove();
   }
 
   function stopIntro() {
@@ -1557,6 +1652,7 @@
     enabled = false;
     currentSkin = null;
     stopIntro();
+    endIntroHandoff();
 
     if (ambientDriver) {
       if (typeof ambientDriver.pause === 'function') ambientDriver.pause(true);

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "velvet-veil",
+  "order": 2,
+  "name": "帘影流光",
+  "subtitle": "紫幔光缝 · 电影暗色",
+  "badge": "电影暗色",
+  "baseGround": "dark",
+  "description": "千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝斜切过脸庞。深紫暗场稳稳托住左侧文字，电影感拉满。",
+  "assets": {
+    "wallpaper": "assets/wallpaper.jpg",
+    "mascotChibi": "assets/mascot-chibi.png",
+    "mascotFullbody": "assets/mascot-fullbody.png"
+  },
+  "intro": {
+    "style": "veil",
+    "kicker": "LADY QWEN · VELVET VEIL",
+    "title": "帘影流光 · 千问帮我",
+    "line": "「帘子拉开了——今天想让大小姐帮你搞定什么？」",
+    "focus": {
+      "x": 0.672,
+      "y": 0.44
+    },
+    "anchor": {
+      "x": 0.1,
+      "y": 0.12
+    }
+  },
+  "defaults": {
+    "wpOpacity": 0.92,
+    "wpBlur": 0,
+    "surfaceOpacity": 0.8,
+    "scrimOpacity": 0.62,
+    "wpPosX": 86,
+    "radiusStyle": "soft",
+    "mascotMode": "none",
+    "mascotOpacity": 0.9,
+    "particles": true,
+    "clickEffects": true,
+    "parallax": true
+  },
+  "particleTheme": {
+    "type": "stardust",
+    "colors": [
+      "#f3c77a",
+      "#c9b6ff",
+      "#fff1d6"
+    ],
+    "count": 26
+  },
+  "tokens": {
+    "--ty-theme-primary": "#efb862",
+    "--ty-color-primary": "#efb862",
+    "--ty-text-theme": "#f3c77a",
+    "--ty-text-link": "#bfaeff",
+    "--ty-background-base": "#120d1c",
+    "--ty-color-bg-base": "#120d1c",
+    "--ty-background-primary": "#1b1429",
+    "--ty-background-pc-sidebar": "#0d0915",
+    "--ty-background-area": "#1a1328",
+    "--ty-background-card": "#1d162d",
+    "--ty-background-answer-card": "#1b1429",
+    "--ty-background-input": "#1a1328",
+    "--ty-background-pop": "#1a1329",
+    "--ty-background-floating": "#1a1329",
+    "--ty-background-menu": "#171124",
+    "--ty-background-capsule": "#241a37",
+    "--ty-background-setting": "#150f21",
+    "--ty-background-user-query": "#34264e",
+    "--ty-background-button": "#efb862",
+    "--ty-background-button-hover": "#f6c97f",
+    "--ty-background-black-button": "#efb862",
+    "--ty-text-primary": "#f7f1ff",
+    "--ty-text-line-base": "#f7f1ff",
+    "--ty-color-text-line": "#f7f1ff",
+    "--ty-text-secondary": "#d5cae8",
+    "--ty-text-caption": "#a597bd",
+    "--ty-text-on-inverse": "#1b1206",
+    "--ty-line-border": "rgba(239, 184, 98, 0.22)",
+    "--ty-line-capsule": "rgba(191, 174, 255, 0.20)",
+    "--ty-line-heavier": "rgba(239, 184, 98, 0.44)",
+    "--ty-line-theme": "rgba(239, 184, 98, 0.72)",
+    "--ty-background-option-on": "rgba(239, 184, 98, 0.15)",
+    "--ty-background-tag": "rgba(191, 174, 255, 0.16)",
+    "--ty-background-hover": "rgba(191, 174, 255, 0.10)"
+  },
+  "accentPresets": [
+    "#efb862",
+    "#bfaeff",
+    "#e88fb8",
+    "#7fb6ff",
+    "#9be0c8"
+  ],
+  "mascotLines": [
+    "帘子拉开啦，今天也请多指教～",
+    "千问帮我？当然，大小姐随叫随到 ✨",
+    "按 ⌘⇧K 可以随时换回其他皮肤哦"
+  ]
+}
