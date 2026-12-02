@@ -8,8 +8,6 @@
  * Architecture:
  *   - Qianwen Desktop (Qianwen.app / Qianwen.exe): Zero-invasive Chromium CDP daemon
  *     (`~/.qianwen-skins/cdp-daemon.mjs`), zero modification to Qianwen binaries/signatures.
- *   - Chrome / Edge / Arc Web (`https://www.qianwen.com`): Standard MV3 Extension
- *     (`~/.qianwen-skins/extension`).
  */
 
 import fs from 'node:fs';
@@ -354,7 +352,6 @@ if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then
   rm -rf "$BASE_DIR/repo"
 fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件（千问本体零改动，已恢复原版千问）。"
-echo "  如在 Chrome / Edge 网页版加载过扩展，请在 chrome://extensions 中点「移除」。"
 rm -f "$BASE_DIR/uninstall-qianwen-skin.command"
 rmdir "$BASE_DIR" 2>/dev/null || true
 `;
@@ -426,7 +423,6 @@ rmdir "$BASE_DIR" 2>/dev/null || true
       'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
       'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
       'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
-      'echo [Qwen Skin] If loaded in Chrome/Edge web browser, remove it at chrome://extensions.',
       'if /I not "%~1"=="--no-pause" pause',
       'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
       'exit /b 0'
@@ -458,7 +454,7 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
   if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
 fi
 if [[ -z "$NODE_BIN" ]]; then
-  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 后重试（浏览器网页版可直接通过 chrome://extensions 加载）。" >&2
+  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 18+ 后重试。" >&2
   exit 1
 fi
 
@@ -652,7 +648,7 @@ function main() {
     ok: true,
     platform: PLATFORM,
     buildStatus,
-    injectionMode: 'cdp-desktop + mv3-web',
+    injectionMode: 'cdp-desktop',
     cdpPort: opts.cdpPort,
     nodePath: process.execPath,
     nodeAvailable: true,
@@ -677,12 +673,7 @@ function main() {
             '启动器会自动以零侵入 CDP 换肤模式重启千问桌面端（不改动 Qianwen.app / Qianwen.exe 任何文件）并实时自检确认注入成功',
             `自检命令：${launcher.statusCommand}`
           ]
-        : [],
-      browserWebOption: [
-        'Chrome / Edge / Arc 打开 chrome://extensions → 开启「开发者模式」→ 加载已解压的扩展程序',
-        `选择目录：${opts.target}`,
-        '访问 https://www.qianwen.com 即可生效'
-      ]
+        : []
     },
     shortcuts: {
       openSettings: PLATFORM === 'darwin' ? 'Cmd+Shift+K' : 'Ctrl+Shift+K',
@@ -706,7 +697,7 @@ function main() {
   if (qianwen.found) {
     console.log(`✓ 检测到千问桌面端: ${qianwen.binPath}${qianwen.version ? ` (v${qianwen.version})` : ''}`);
   } else {
-    console.log('ℹ 未在默认路径检测到千问桌面端（同样完全支持 Chrome / Edge / Arc 千问网页版）');
+    console.log('ℹ 未在默认路径检测到千问桌面端，请确认已安装千问桌面端 App');
   }
   if (launcher) {
     console.log(`✓ 一键启动器    : ${launcher.launcherPath}`);
@@ -722,9 +713,6 @@ function main() {
     console.log(`  命令方式  ：${launcher.relaunchCommand}`);
     console.log(`  核验注入  ：${launcher.statusCommand}`);
   }
-  console.log('');
-  console.log('【Chrome / Edge 千问网页版（https://www.qianwen.com）】');
-  console.log(`  chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → ${opts.target}`);
   console.log('');
   console.log(`常用快捷键：${summary.shortcuts.openSettings} 打开皮肤设置 | ${summary.shortcuts.emergencyRevert} 紧急回退原版 | Esc 跳过开场`);
 }

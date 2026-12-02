@@ -2378,7 +2378,7 @@
                     <div class="qw-kbd-row">
                       <div class="qw-row-copy">
                         <strong>彻底卸载桌面端皮肤插件与自动换肤守护</strong>
-                        <small>双击 <code>~/.qianwen-skins/${IS_MAC ? 'uninstall-qianwen-skin.command' : IS_WIN ? 'uninstall-qianwen-skin.bat' : 'uninstall-qianwen-skin.sh'}</code>，或复制下方一键卸载命令执行（Chrome / Edge 网页版在 <code>chrome://extensions</code> 点「移除」即可）</small>
+                        <small>双击 <code>~/.qianwen-skins/${IS_MAC ? 'uninstall-qianwen-skin.command' : IS_WIN ? 'uninstall-qianwen-skin.bat' : 'uninstall-qianwen-skin.sh'}</code>，或复制下方一键卸载命令执行，即可彻底还原千问桌面端并清理全部外置文件</small>
                       </div>
                       <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="copy-uninstall-cmd">
                         ${ICONS.copy}
@@ -2408,7 +2408,7 @@
                     </div>
                     <div class="qw-arch-card">
                       <div class="qw-arch-head">${ICONS.motion}<span>多入口自愈挂载</span></div>
-                      <p>结合快捷键、千问原生设置菜单语义探测注入与左下角悬浮徽章兜底，即使菜单改版也永不失联。</p>
+                      <p>结合快捷键、千问原生设置菜单语义探测注入与左下角悬浮徽章兜底，菜单改版时仍可快速唤起设置。</p>
                     </div>
                   </div>
                 </div>

@@ -5,8 +5,8 @@
 <h1 align="center">千问大小姐 · 千问桌面端抗升级换肤插件</h1>
 
 <p align="center">
-  专为 <strong>千问桌面端（macOS / Windows / Linux）</strong> 与 <strong>千问网页版（qianwen.com）</strong> 打造的二次元声明式换肤插件。<br/>
-  一句口令丢给千问即可零侵入安装，自带<strong>「终帧即壁纸」全屏开场</strong>与<strong>独立设置中心</strong>，官方升级永不掉皮。
+  专为 <strong>千问桌面端（macOS / Windows / Linux）</strong> 打造的二次元声明式换肤插件。<br/>
+  一句口令丢给千问即可零侵入安装，自带<strong>「终帧即壁纸」全屏开场</strong>与<strong>独立设置中心</strong>，不改动千问本体文件。
 </p>
 
 https://github.com/user-attachments/assets/da9a4912-3258-450d-ad55-fd3769a01be1
@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/da9a4912-3258-450d-ad55-fd3769a01be1
 ```
 
 > [!TIP]
-> 千问会自动按 [`SKILL.md`](./SKILL.md) 与 [`AGENTS.md`](./AGENTS.md) 将插件部署到 `~/.qianwen-skins/`，**绝不触碰** `Qianwen.app` / `Qianwen.exe` 内部签名文件，官方自动升级也不掉皮。
+> 千问会自动按 [`SKILL.md`](./SKILL.md) 与 [`AGENTS.md`](./AGENTS.md) 将插件部署到 `~/.qianwen-skins/`，**不触碰** `Qianwen.app` / `Qianwen.exe` 内部签名文件，尽量减少官方更新带来的影响。
 >
 > **装一次，一直生效**：安装时会注册一个轻量后台守护（macOS LaunchAgent / Windows 登录启动项 / Linux XDG autostart）。之后无论从 Dock、启动台、开始菜单还是开机自启正常打开千问，都会自动带上皮肤，不用每次再点启动器。在皮肤设置里关掉皮肤（或按 `⌘⇧0`），下次打开就保持原版；想恢复，再运行一次启动器。卸载时这个守护会一并移除。
 
@@ -149,18 +149,6 @@ node ~/.qianwen-skins/cdp-daemon.mjs --status --json
 </details>
 
 <details>
-<summary><strong>Chrome / Edge / Arc 千问网页版（MV3 扩展）</strong></summary>
-
-执行上述任意平台的安装器后，预构建扩展包已同步到 `~/.qianwen-skins/extension`（Windows 为 `%USERPROFILE%\.qianwen-skins\extension`）：
-
-1. 打开浏览器扩展页：`chrome://extensions`（Edge 为 `edge://extensions`）。
-2. 开启右上角 **「开发者模式」**。
-3. 点击 **「加载已解压的扩展程序」**，选择 `~/.qianwen-skins/extension` 目录。
-4. 访问 [https://www.qianwen.com](https://www.qianwen.com) 即刻生效，按 `⌘⇧K` / `Ctrl+Shift+K` 随时切换皮肤。
-
-</details>
-
-<details>
 <summary><strong>无 Git 环境：直接下载 ZIP 安装</strong></summary>
 
 1. 直接下载仓库源码包：[qwen-skin-plugin-main.zip](https://github.com/NanmiCoder/qwen-skin-plugin/archive/refs/heads/main.zip)。
@@ -228,7 +216,7 @@ cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause
 </details>
 
 - **千问界面内即时卸除**：按 `⌘⇧K`（Windows 为 `Ctrl+Shift+K`）→「兼容与安全」→ 点击 **「清空并卸除」**（或直接按 `⌘⇧0` / `Ctrl+Shift+0` 一键回退原版）。
-- **Chrome / Edge 网页版**：打开 `chrome://extensions`，在「千问皮肤工坊」卡片点击 **「移除」** 即可 100% 清理。
+- 卸载过程不触碰千问本体，执行完成后千问桌面端即刻恢复 100% 原版，无需杀进程。
 
 ---
 
@@ -368,7 +356,7 @@ my-custom-skin.qwskin.zip
 ````markdown
 # 千问皮肤工坊 · 外部 AI / Agent 自定义皮肤包制作规范（.qwskin.zip · schemaVersion 1）
 
-请严格按照下面的契约，为我创作并打包一个**可以直接导入**的千问桌面端 / 网页版皮肤包。
+请严格按照下面的契约，为我创作并打包一个**可以直接导入**的千问桌面端皮肤包。
 皮肤只通过「声明式 `--ty-*` 语义颜色变量 + 本地图片 + 开场/粒子参数」生效：**不要写任何 CSS / JS，不要用任何外链图片 URL，不要发明清单里没有的字段**。导入器会做 ZIP 结构、图片魔数、安全关键字与 WCAG 对比度检查，任何一条硬性规则不满足都会整包拒收。
 
 ---
@@ -690,7 +678,7 @@ print('\n'.join('ERROR: ' + e for e in errs) if errs else 'ALL CHECKS PASSED')
   <img src="./assets/readme/architecture-flow.svg" width="100%" alt="千问大小姐换肤插件三层抗升级架构流程图" />
 </p>
 
-1. **挂载层零侵入 · 脱离式 CDP 零干扰**：不触碰 `Qianwen.app` / `Qianwen.exe` 签名文件；桌面端采用 **「瞬时注入即断连（Instant Inject & Disconnect）+ 浏览器级 `Target` 事件监听」** 脱离式 CDP 守护（`cdp-daemon.mjs`），**不在主千问页面保留常驻 DevTools 会话**，彻底杜绝对千问日常对话签名接口的干扰（零 `EX015` 报错、零超时），仅对独立设置窗按需同步；网页版走标准 MV3 扩展，资产独立常驻 `~/.qianwen-skins/`，官方更新不掉皮。
+1. **挂载层零侵入 · 脱离式 CDP 零干扰**：不触碰 `Qianwen.app` / `Qianwen.exe` 签名文件；桌面端采用 **「瞬时注入即断连（Instant Inject & Disconnect）+ 浏览器级 `Target` 事件监听」** 脱离式 CDP 守护（`cdp-daemon.mjs`），**不在主千问页面保留常驻 DevTools 会话**，避免干扰千问日常对话签名接口，仅对独立设置窗按需同步，资产独立常驻 `~/.qianwen-skins/`，不破坏官方客户端更新。
 2. **样式层零 Hash 依赖 · 全表面适配**：绝不硬编码 Webpack 编译生成的随机 Hash 类名，统一覆写 `@ali/qianwen-theme` 语义 CSS 变量（`--ty-*`）与语义属性，深度覆盖日常对话、工作台、技能广场、文件面板与独立设置窗的深浅双主题。
 3. **控制层三重自愈 + 紧急熔断**：语义挂载原生设置入口 + 左下角独立入口 + 全局快捷键 `⌘⇧K` 三重保障，配合 `cdp-daemon.mjs --status` 实机核验与 `⌘⇧0` 一键回退原版。
 

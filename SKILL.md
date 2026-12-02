@@ -1,14 +1,14 @@
 ---
 name: qwen-skin-installer
-description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问网页版一键安装「千问大小姐」抗升级换肤插件（内置 7 套深浅主题 + 零侵入 CDP 桌面端注入 + 全屏代码绘人开场动画 + Shadow DOM 设置中心 + DIY .qwskin.zip 导入导出）。当用户把本 GitHub 仓库链接发给千问或任意 AI Agent 要求「安装千问皮肤 / 换上千问大小姐同款皮肤」时触发执行。
+description: 为千问桌面端（macOS / Windows / Linux）一键安装「千问大小姐」抗升级换肤插件（内置 7 套深浅主题 + 零侵入 CDP 桌面端注入 + 全屏代码绘人开场动画 + Shadow DOM 设置中心 + DIY .qwskin.zip 导入导出）。当用户把本 GitHub 仓库链接发给千问或任意 AI Agent 要求「安装千问皮肤 / 换上千问大小姐同款皮肤」时触发执行。
 ---
 
 # 千问 / AI Agent 自动安装指令（跨平台：macOS / Windows / Linux）
 
-当用户把本仓库地址（`https://github.com/NanmiCoder/qwen-skin-plugin`）发给你并说「帮我装上这个千问大小姐皮肤」时，请**严格按以下 3 步完成安装，并附带第 4 步快捷键说明**。本方案采用 **零侵入 Chromium CDP 运行时注入**（不修改 `/Applications/Qianwen.app` 或 `Qianwen.exe` 内部任何文件与签名，兼容不同千问客户端版本，官方自动升级绝不失效）。
+当用户把本仓库地址（`https://github.com/NanmiCoder/qwen-skin-plugin`）发给你并说「帮我装上这个千问大小姐皮肤」时，请**严格按以下 3 步完成安装，并附带第 4 步快捷键说明**。本方案采用 **零侵入 Chromium CDP 运行时注入**（不修改 `/Applications/Qianwen.app` 或 `Qianwen.exe` 内部任何文件与签名，尽量兼容千问客户端后续版本更新）。
 
-> **为什么不用千问内 `chrome://extensions`？**  
-> 实测千问桌面端（v5.3+）内核对 `www.qianwen.com` 限制了浏览器扩展的 `content_scripts` 注入；因此**千问桌面端统一走零侵入 CDP 注入引擎（`cdp-daemon.mjs`）**，免手点 `chrome://extensions` 且可实时自检确认 DOM 注入成功。普通 Chrome / Edge / Arc 浏览器访问千问网页版仍可直接使用 `extension/` MV3 扩展。
+> **为什么仅支持千问桌面端、不用 `chrome://extensions`？**  
+> 本插件专注服务**千问桌面端 App**，统一走零侵入 CDP 注入引擎（`cdp-daemon.mjs`），免手点 `chrome://extensions` 且可实时自检确认 DOM 注入成功，不注入普通浏览器网页版。
 
 ## Step 1：获取仓库代码到本地抗升级目录
 - 优先使用 `git` 克隆（如 `~/.qianwen-skins/repo` 已存在则 `git -C ~/.qianwen-skins/repo pull --ff-only`）：
@@ -25,12 +25,12 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 - **全平台备选（Python 3）**：macOS/Linux `python3 scripts/install.py --json` ｜ Windows `python scripts\install.py --json`
 
 执行完成后会返回 JSON 摘要（含 `launcherPath`、`relaunchCommand`、`statusCommand`、`nodeAvailable`），并自动部署：
-- `~/.qianwen-skins/extension/`（7 套皮肤运行时与资产，浏览器网页版亦可直接加载）
+- `~/.qianwen-skins/extension/`（7 套皮肤运行时与资产，供桌面端 CDP 引擎加载）
 - `~/.qianwen-skins/cdp-daemon.mjs`（零依赖 CDP 桌面注入与自检守护进程）
 - 对应平台的纯英文一键启动器（macOS `launch-qianwen-skin.command` / Windows `launch-qianwen-skin.bat` / Linux `launch-qianwen-skin.sh`）
 - **自动换肤后台守护**（JSON 中 `autostart.ok: true`）：macOS `~/Library/LaunchAgents/com.qianwen-skins.watcher.plist`、Windows `HKCU\…\Run\QianwenSkinWatcher`、Linux `~/.config/autostart/qianwen-skin-watcher.desktop`。用户之后从 Dock / 启动台 / 开始菜单 / 开机自启正常打开千问，守护会在千问刚启动时把它平滑重开为换肤模式并注入，**无需每次运行启动器**；已运行一段时间的千问不会被打断。不需要时加 `--no-autostart` 安装，或执行 `node ~/.qianwen-skins/cdp-daemon.mjs --autostart=off`
 
-> 若返回 JSON 中 `"nodeAvailable": false`，请明确告知用户：Chrome / Edge 网页版已可直接加载 `extensionPath` 生效；千问桌面端 CDP 引擎需要 Node.js 18+（或先启动一次千问工作助理以自动就位内置 Node）。
+> 若返回 JSON 中 `"nodeAvailable": false`，请明确告知用户：千问桌面端 CDP 引擎需要 Node.js 18+（安装 Node.js 18+ 或先启动一次千问工作助理以自动就位内置 Node 后重试）。
 
 ## Step 3：启用并自检确认注入生效
 - 启动器只需**首次**运行一次；此后正常打开千问即自动带皮肤（见上方自动换肤后台守护）。请把这一点明确告诉用户。
@@ -57,4 +57,4 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 - **Windows CMD**：`cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause`
 - **Linux**：`bash ~/.qianwen-skins/uninstall-qianwen-skin.sh`
 - 若一键卸载器已被手动删除，也可在仓库目录运行 `node scripts/install.mjs --uninstall --purge-repo --json`（或 `scripts/install.py --uninstall --purge-repo` / Windows `scripts/install.ps1 -Uninstall -PurgeRepo`）。
-- 卸载完成后告知用户：千问桌面端已实时还原为 100% 原版；若曾在 Chrome / Edge 网页版加载过扩展，前往 `chrome://extensions` 点击「移除」即可。
+- 卸载完成后告知用户：千问桌面端已实时还原为 100% 原版，全部外置目录与后台守护已清空。

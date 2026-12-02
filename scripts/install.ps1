@@ -253,14 +253,14 @@ if (-not $NoClipboard) {
 
 $Warnings = @()
 if (-not $NodeBin) {
-  $Warnings += "未检测到 Node.js (>= 18)：Chrome/Edge 网页版可立即使用；千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。"
+  $Warnings += "未检测到 Node.js (>= 18)：千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。"
 }
 
 if ($Json) {
   @{
     ok = $true
     platform = "windows"
-    injectionMode = "cdp-desktop + mv3-web"
+    injectionMode = "cdp-desktop"
     cdpPort = $CdpPort
     nodeAvailable = [bool]$NodeBin
     nodePath = $NodeBin
@@ -288,6 +288,5 @@ if ($Json) {
   if ($BatPath) {
     Write-Host "【千问桌面端立即生效】双击运行：$BatPath（会自动以零侵入 CDP 换肤模式启动并自检生效）"
   }
-  Write-Host "【Chrome / Edge 网页版】chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → $TargetDir"
   Write-Host "快捷键：Ctrl+Shift+K 打开皮肤设置 | Ctrl+Shift+0 一键回退原版 | Esc 跳过开场"
 }

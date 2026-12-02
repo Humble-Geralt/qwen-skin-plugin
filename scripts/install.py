@@ -397,7 +397,7 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
   if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
 fi
 if [[ -z "$NODE_BIN" ]]; then
-  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 后重试（浏览器网页版可直接通过 chrome://extensions 加载）。" >&2
+  echo "✗ 未检测到 Node.js (>= 18)，请先安装 Node.js 18+ 后重试。" >&2
   exit 1
 fi
 echo "✦ 正在以零侵入 CDP 换肤模式启动千问桌面端 (port ${{CDP_PORT}})..."
@@ -561,12 +561,12 @@ def main() -> None:
 
     warnings = []
     if not node_bin:
-        warnings.append("未检测到 Node.js (>= 18)：Chrome/Edge 网页版可立即使用；千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。")
+        warnings.append("未检测到 Node.js (>= 18)：千问桌面端 CDP 注入需安装 Node.js 18+ 或先启动一次千问工作助理。")
 
     summary = {
         "ok": True,
         "platform": SYSTEM,
-        "injectionMode": "cdp-desktop + mv3-web",
+        "injectionMode": "cdp-desktop",
         "cdpPort": args.port,
         "nodeAvailable": bool(node_bin),
         "nodePath": node_bin or None,

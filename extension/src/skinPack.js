@@ -1373,7 +1373,7 @@ The Qianwen skin theme / character concept / local reference images I want this 
 
     return `# 千问皮肤工坊 · 外部 AI / Agent 自定义皮肤包制作规范（.qwskin.zip · schemaVersion 1）
 
-请严格按照下面的契约，为我创作并打包一个**可以直接导入**的千问桌面端 / 网页版皮肤包。
+请严格按照下面的契约，为我创作并打包一个**可以直接导入**的千问桌面端皮肤包。
 皮肤只通过「声明式 \`--ty-*\` 语义颜色变量 + 本地图片 + 开场/粒子参数」生效：**不要写任何 CSS / JS，不要用任何外链图片 URL，不要发明清单里没有的字段**。导入器会做 ZIP 结构、图片魔数、安全关键字与 WCAG 对比度检查，任何一条硬性规则不满足都会整包拒收。
 
 ---

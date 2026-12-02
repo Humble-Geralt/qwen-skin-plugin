@@ -17,6 +17,9 @@
   // Prevent duplicate initialization.
   if (root.__QWEN_SKIN_RUNTIME__) return;
 
+  // Desktop-only guard: only inject inside Qianwen Desktop CDP mode (disable web-browser injection).
+  if (!root.__QWEN_SKIN_CDP_MODE__) return;
+
   // Safe kill switch: appending `?qw-skin=off` bypasses all skin injection cleanly.
   function hasKillSwitch() {
     try {
