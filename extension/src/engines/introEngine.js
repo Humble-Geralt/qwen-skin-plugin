@@ -34,6 +34,36 @@
   const win = (t, a, b) => clamp((t - a) / Math.max(1e-6, b - a));
   /** smooth 0→1→0 envelope peaking at `peak` inside [a, b] */
   const pulse = (t, a, peak, b) => (t <= a || t >= b ? 0 : t < peak ? E.outCubic((t - a) / (peak - a)) : 1 - E.inQuad((t - peak) / (b - peak)));
+  /* Curtain bridge palette. No colour = the original deep-violet velvet (built-in 帘影流光, unchanged).
+     A colour (DIY skins pass their accent) = velvet dyed in that hue: deep folds on dark skins,
+     a lighter mid-tone fabric on light skins so it never slams a dark slab across a pastel picture. */
+  function curtainPalette(color, ground) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(color || '').trim());
+    if (!m) {
+      return {
+        base: '#1d0f30', edge: 'rgba(14,6,24,1)', mid: '#43255f', mid2: '#3a1f55',
+        hi: (a, b, c) => `rgba(${118 + a * 30 | 0},${78 + b * 20 | 0},${150 + c * 30 | 0},1)`,
+        shade: a => `rgba(8,3,14,${a})`, shadow: a => `rgba(6,2,12,${a})`, trail: a => `rgba(30,12,50,${a})`
+      };
+    }
+    const n = parseInt(m[1], 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const toward = (t, k) => c.map(v => Math.round(v + (t - v) * k));
+    const css = (rgb, a = 1) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+    const light = ground === 'light';
+    const D = k => toward(0, k), L = k => toward(255, k);
+    const hiBase = light ? L(0.22) : D(0.3);
+    return {
+      base: css(light ? D(0.35) : D(0.8)),
+      edge: css(light ? D(0.6) : D(0.92)),
+      mid: css(light ? D(0.16) : D(0.62)),
+      mid2: css(light ? D(0.24) : D(0.68)),
+      hi: (a, b, d) => css(hiBase.map((v, i) => Math.max(0, Math.min(255, Math.round(v + ([a, b, d][i] - 0.5) * 24))))),
+      shade: a => css(light ? D(0.7) : D(0.95), light ? a * 0.6 : a),
+      shadow: a => css(light ? D(0.6) : D(0.96), light ? a * 0.55 : a),
+      trail: a => css(light ? D(0.4) : D(0.75), a)
+    };
+  }
+
   function rng(seed) {
     let s = (seed >>> 0) || 1;
     return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
@@ -871,25 +901,27 @@
 
       /* ---- bridge (curtain pass) ----------------------------------------- */
       const CW = W * 1.3;
+      const CP = curtainPalette(cfg.curtainColor, cfg.ground || sig.ground);
+      const curtainShadow = CP.shadow, curtainTrail = CP.trail;
       let curC = null;
       if (bridge) {
         const cs = 0.5;
         curC = mk(CW * cs, H * cs);
         const cg = curC.getContext('2d');
         cg.setTransform(cs, 0, 0, cs, 0, 0);
-        cg.fillStyle = '#1d0f30'; cg.fillRect(0, 0, CW, H);
+        cg.fillStyle = CP.base; cg.fillRect(0, 0, CW, H);
         const r = rng(31337), n = 22;
         let x = 0;
         for (let k = 0; k < n; k++) {
           const w = (CW / n) * (0.75 + r() * 0.5);
           const lg = cg.createLinearGradient(x, 0, x + w, 0);
-          lg.addColorStop(0, 'rgba(14,6,24,1)'); lg.addColorStop(0.32, '#43255f'); lg.addColorStop(0.5, `rgba(${118 + r() * 30 | 0},${78 + r() * 20 | 0},${150 + r() * 30 | 0},1)`);
-          lg.addColorStop(0.68, '#3a1f55'); lg.addColorStop(1, 'rgba(14,6,24,1)');
+          lg.addColorStop(0, CP.edge); lg.addColorStop(0.32, CP.mid); lg.addColorStop(0.5, CP.hi(r(), r(), r()));
+          lg.addColorStop(0.68, CP.mid2); lg.addColorStop(1, CP.edge);
           cg.fillStyle = lg; cg.fillRect(x - 1, 0, w + 2, H);
           x += w;
         }
         const vg2 = cg.createLinearGradient(0, 0, 0, H);
-        vg2.addColorStop(0, 'rgba(8,3,14,0.55)'); vg2.addColorStop(0.35, 'rgba(8,3,14,0)'); vg2.addColorStop(0.8, 'rgba(8,3,14,0.1)'); vg2.addColorStop(1, 'rgba(8,3,14,0.6)');
+        vg2.addColorStop(0, CP.shade(0.55)); vg2.addColorStop(0.35, CP.shade(0)); vg2.addColorStop(0.8, CP.shade(0.1)); vg2.addColorStop(1, CP.shade(0.6));
         cg.fillStyle = vg2; cg.fillRect(0, 0, CW, H);
         // velvet sheen
         cg.globalCompositeOperation = 'soft-light';
@@ -1108,14 +1140,14 @@
           out.setTransform(dpr, 0, 0, dpr, 0, 0);
           // soft shadow the curtain casts ahead onto the old shot
           const shL = out.createLinearGradient(leadX, 0, leadX + 160 * scaleK, 0);
-          shL.addColorStop(0, 'rgba(6,2,12,0.75)'); shL.addColorStop(1, 'rgba(6,2,12,0)');
+          shL.addColorStop(0, curtainShadow(0.75)); shL.addColorStop(1, curtainShadow(0));
           out.fillStyle = shL; out.fillRect(leadX, 0, 160 * scaleK, H);
           if (trailX > 0) {
             out.save(); out.beginPath(); out.rect(0, 0, trailX, H); out.clip();
             drawNewScene(t, bs, be, handoffAt, handoffEnd);
             out.setTransform(dpr, 0, 0, dpr, 0, 0);
             const shT = out.createLinearGradient(trailX - 120 * scaleK, 0, trailX, 0);
-            shT.addColorStop(0, 'rgba(30,12,50,0)'); shT.addColorStop(1, 'rgba(30,12,50,0.45)');
+            shT.addColorStop(0, curtainTrail(0)); shT.addColorStop(1, curtainTrail(0.45));
             out.fillStyle = shT; out.fillRect(trailX - 120 * scaleK, 0, 120 * scaleK, H);
             out.restore();
           }

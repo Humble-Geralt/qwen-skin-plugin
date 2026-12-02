@@ -1546,7 +1546,10 @@
           subtitle: intro.subtitle || '',
           line: intro.line || '',
           ground,
-          accent: (skin.tokens && skin.tokens['--ty-theme-primary']) || '#e5b969'
+          accent: (skin.tokens && skin.tokens['--ty-theme-primary']) || '#e5b969',
+          // DIY skins: the curtain bridge is dyed in their own colour (intro.curtainColor, else the accent);
+          // built-in skins keep their hand-tuned velvet unless they set curtainColor themselves
+          curtainColor: intro.curtainColor || (skin.isCustom ? (skin.tokens && skin.tokens['--ty-theme-primary']) || null : null)
         };
 
         const engine = getExternalIntroEngine();

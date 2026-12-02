@@ -543,7 +543,8 @@ my-custom-skin.qwskin.zip
 | `focus` | `{x,y}`，0~1，按**表演画面原图**宽高归一化：没有 `introImage` 时是 `wallpaper.jpg` 里角色**两眼瞳孔中心**（不是眉毛或额头）的位置，有 `introImage` 时是 `intro.jpg` 里眼睛的位置。勾线从这里出发、镜头从这里拉远。请根据你实际生成的图来填，不要照抄示例 |
 | `anchor` | `{x,y}`，0~1，显影爆发点（灯、扇、杯、帘缝等），坐标系同 `focus` |
 | `wallpaperFocus` | `{x,y}`，0~1，**仅在有 `introImage` 时使用**：`wallpaper.jpg` 里眼睛的位置 |
-| `bridge` | `"curtain"` 或 `"none"`；只在有 `introImage` 时生效，省略时默认 `"curtain"`（**深紫丝绒**帘幕扫过转场到壁纸，适合暗色皮；浅色皮建议写 `"none"` 直接淡入壁纸） |
+| `bridge` | `"curtain"` 或 `"none"`；只在有 `introImage` 时生效，省略时默认 `"curtain"`（丝绒帘幕扫过转场到壁纸；帘幕默认染成你的强调色，浅色皮会用偏浅的布料色调；不想要转场就写 `"none"` 直接淡入壁纸） |
+| `curtainColor` | 可选，`#RRGGBB`，单独指定帘幕颜色（默认用 `--ty-theme-primary`） |
 | `titleAlign` | 只能是 `"right"`（标题放右侧，适合人物在左的开场画面）；默认左侧就省略此字段 |
 | `crops` | 可选，**必须正好 4 个** `{x,y,z}`（少于 4 个整组丢弃），坐标系同 `focus`，`z` 为放大倍数 1.4~4；顺序由远到近，最后一个就是眼睛。只有 `veil` 的四连闪会用到，省略则自动围绕眼睛取景 |
 

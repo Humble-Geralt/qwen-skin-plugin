@@ -1039,6 +1039,20 @@ async function checkSkinPackEngine() {
       const r = await pack.inspectSkinPack(JSON.stringify(m), 'g.json');
       if (r.manifest.intro.style !== want) errors.push(`${ground} 皮肤的开场风格 ${style} 应为 ${want}，实际 ${r.manifest.intro.style}`);
     }
+    // Opaque mascot (RGB PNG, colour type 2) renders as a solid box: warned and never enabled by default
+    const opaquePng = minimalPng.slice(); opaquePng[25] = 2;
+    const opaqueZip = await pack.buildZipArchive([
+      { name: 'skin.json', bytes: enc.encode(JSON.stringify({ ...sampleManifest, assets: { wallpaper: 'assets/wallpaper.png', mascotChibi: 'assets/mascot-chibi.png' }, defaults: { mascotMode: 'chibi' } })), compress: true },
+      { name: 'assets/wallpaper.png', bytes: minimalPng, compress: false },
+      { name: 'assets/mascot-chibi.png', bytes: opaquePng, compress: false }
+    ]);
+    const opaque = await pack.inspectSkinPack(new Uint8Array(await opaqueZip.arrayBuffer()), 'o.qwskin.zip');
+    if (opaque.manifest.defaults.mascotMode !== 'none' || !(opaque.contrast.warnings || []).some(w => w.includes('透明通道'))) {
+      errors.push('不透明挂件图必须提示并默认关闭挂件');
+    }
+    // A pack's own curtainColor survives import
+    const curtainR = await pack.inspectSkinPack(JSON.stringify({ ...sampleManifest, assets: {}, intro: { style: 'veil', curtainColor: '#8a2b3c' } }), 'c.json');
+    if (curtainR.manifest.intro.curtainColor !== '#8a2b3c') errors.push('intro.curtainColor 未被导入保留');
 
     if (errors.length === 0) {
       details.push('ZIP 打包/套壳解包/__MACOSX 过滤、真实图片魔数、CSS 注入拦截、围栏 JSON 粘贴与 AI 提示词全部通过');

@@ -65,6 +65,31 @@
 
   /* ---------------- Image Magic Bytes Detection ---------------- */
 
+  // Does the image carry an alpha channel at all? Mascots are masked by their alpha, so an opaque mascot renders as a
+  // solid box. PNG: colour type 4/6 or a tRNS chunk; WebP: VP8X alpha flag or lossless VP8L; JPEG never has alpha.
+  function hasAlphaChannel(bytes, mime) {
+    try {
+      if (mime === 'image/png') {
+        if (bytes.length > 25 && (bytes[25] === 4 || bytes[25] === 6)) return true;
+        for (let i = 8; i + 8 <= bytes.length && i < 1 << 20;) {
+          const len = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+          const type = String.fromCharCode(bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]);
+          if (type === 'tRNS') return true;
+          if (type === 'IDAT' || type === 'IEND') return false;
+          i += 12 + len;
+        }
+        return false;
+      }
+      if (mime === 'image/webp') {
+        const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+        if (chunk === 'VP8L') return true;
+        if (chunk === 'VP8X') return (bytes[20] & 0x10) !== 0;
+        return false;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function detectImageMime(bytes) {
     if (!bytes || bytes.length < 12) return null;
     // PNG: 89 50 4E 47 0D 0A 1A 0A
@@ -688,6 +713,8 @@
       const wallpaperFocus = normPoint(rawManifest.intro.wallpaperFocus);
       if (wallpaperFocus) intro.wallpaperFocus = wallpaperFocus;
       if (rawManifest.intro.bridge === 'curtain' || rawManifest.intro.bridge === 'none') intro.bridge = rawManifest.intro.bridge;
+      const curtainHex = parseValidColorToHex(rawManifest.intro.curtainColor);
+      if (curtainHex) intro.curtainColor = curtainHex;
       if (rawManifest.intro.titleAlign === 'right') intro.titleAlign = 'right';
       if (Array.isArray(rawManifest.intro.crops)) {
         const crops = rawManifest.intro.crops
@@ -847,6 +874,7 @@
         let assetItem = seenPathToEntry.get(entryKey);
         if (!assetItem) {
           assetItem = {
+            opaque: !hasAlphaChannel(fileBytes, mime),
             slots: [slot],
             path: entryKey,
             storageKey: entryKey.replace(/\//g, '__'),
@@ -907,8 +935,13 @@
     if (missingAssets.length) {
       warnings.push(`已跳过包内不存在的图片：${missingAssets.join('，')}（其余内容正常导入）`);
     }
-    // A mascot mode pointing at an image that isn't in the pack would render an empty frame
-    const hasSlot = slot => bundledAssets.some(x => x.slots.includes(slot));
+    // Mascots without transparency show up as a solid box: warn, and never switch them on by default
+    const opaqueMascots = bundledAssets.filter(x => x.opaque && x.slots.some(sl => sl === 'mascotChibi' || sl === 'mascotFullbody'));
+    if (opaqueMascots.length) {
+      warnings.push(`挂件图没有透明通道，会显示成一整块方框，已默认关闭挂件：${opaqueMascots.map(x => x.path).join('，')}`);
+    }
+    // A mascot mode pointing at an image that isn't in the pack (or is opaque) would render an empty frame / a box
+    const hasSlot = slot => bundledAssets.some(x => x.slots.includes(slot) && !x.opaque);
     if (manifest.defaults && ((manifest.defaults.mascotMode === 'chibi' && !hasSlot('mascotChibi')) ||
         (manifest.defaults.mascotMode === 'fullbody' && !hasSlot('mascotFullbody')))) {
       manifest.defaults.mascotMode = 'none';
@@ -1222,7 +1255,8 @@ Note the coordinate switch (see 4.3): **with \`introImage\`, \`focus\` / \`ancho
 | \`focus\` | \`{x,y}\`, 0–1, normalized to the **performing picture**: the **center of the character's pupils** (not eyebrows or forehead) on \`wallpaper.jpg\` without \`introImage\`, on \`intro.jpg\` with it. Line art starts here and the camera pulls back from here. Measure it on the image you actually generated — don't copy the example |
 | \`anchor\` | \`{x,y}\`, 0–1, the reveal burst point (lamp, fan, cup, curtain gap…), same coordinate space as \`focus\` |
 | \`wallpaperFocus\` | \`{x,y}\`, 0–1, **only with \`introImage\`**: the eye position on \`wallpaper.jpg\` |
-| \`bridge\` | \`"curtain"\` or \`"none"\`; only with \`introImage\`, default \`"curtain"\` (a **deep-violet velvet** curtain sweeps into the wallpaper — made for dark skins; light skins should use \`"none"\` for a plain fade) |
+| \`bridge\` | \`"curtain"\` or \`"none"\`; only with \`introImage\`, default \`"curtain"\` (a velvet curtain sweeps into the wallpaper; it is dyed in your accent color, in a lighter fabric tone on light skins; use \`"none"\` for a plain fade) |
+| \`curtainColor\` | optional \`#RRGGBB\` to dye the curtain separately (defaults to \`--ty-theme-primary\`) |
 | \`titleAlign\` | only \`"right"\` (title on the right, for intro pictures with the character on the left); omit for the default left side |
 | \`crops\` | optional, **exactly 4** \`{x,y,z}\` (fewer drops all of them), same space as \`focus\`, \`z\` = zoom 1.4–4, ordered far to near with the eye last. Used only by \`veil\`'s four flashes; omitted → framed around the eye automatically |
 
@@ -1514,7 +1548,8 @@ The Qianwen skin theme / character concept / local reference images I want this 
 | \`focus\` | \`{x,y}\`，0~1，按**表演画面原图**宽高归一化：没有 \`introImage\` 时是 \`wallpaper.jpg\` 里角色**两眼瞳孔中心**（不是眉毛或额头）的位置，有 \`introImage\` 时是 \`intro.jpg\` 里眼睛的位置。勾线从这里出发、镜头从这里拉远。请根据你实际生成的图来填，不要照抄示例 |
 | \`anchor\` | \`{x,y}\`，0~1，显影爆发点（灯、扇、杯、帘缝等），坐标系同 \`focus\` |
 | \`wallpaperFocus\` | \`{x,y}\`，0~1，**仅在有 \`introImage\` 时使用**：\`wallpaper.jpg\` 里眼睛的位置 |
-| \`bridge\` | \`"curtain"\` 或 \`"none"\`；只在有 \`introImage\` 时生效，省略时默认 \`"curtain"\`（**深紫丝绒**帘幕扫过转场到壁纸，适合暗色皮；浅色皮建议写 \`"none"\` 直接淡入壁纸） |
+| \`bridge\` | \`"curtain"\` 或 \`"none"\`；只在有 \`introImage\` 时生效，省略时默认 \`"curtain"\`（丝绒帘幕扫过转场到壁纸；帘幕默认染成你的强调色，浅色皮会用偏浅的布料色调；不想要转场就写 \`"none"\` 直接淡入壁纸） |
+| \`curtainColor\` | 可选，\`#RRGGBB\`，单独指定帘幕颜色（默认用 \`--ty-theme-primary\`） |
 | \`titleAlign\` | 只能是 \`"right"\`（标题放右侧，适合人物在左的开场画面）；默认左侧就省略此字段 |
 | \`crops\` | 可选，**必须正好 4 个** \`{x,y,z}\`（少于 4 个整组丢弃），坐标系同 \`focus\`，\`z\` 为放大倍数 1.4~4；顺序由远到近，最后一个就是眼睛。只有 \`veil\` 的四连闪会用到，省略则自动围绕眼睛取景 |
 
