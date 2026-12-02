@@ -16,7 +16,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync as execFileSyncRaw, spawn, spawnSync as spawnSyncRaw } from 'node:child_process';
+
+// Windows: hide the console of every helper we run (powershell / reg / where / clip / node), otherwise each call can
+// flash an empty cmd window on screen when the installer runs without a console of its own (e.g. from an agent).
+const execFileSync = (file, args, options = {}) => execFileSyncRaw(file, args, { windowsHide: true, ...options });
+const spawnSync = (file, args, options = {}) => spawnSyncRaw(file, args, { windowsHide: true, ...options });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,6 +106,42 @@ function copyDirRecursive(src, dst) {
   }
 }
 
+// Same lookup as cdp-daemon.mjs: uninstall entries / App Paths, read through PowerShell in UTF-8 (reg.exe output is in
+// the OEM code page and garbles Chinese user names). Accepts only a file literally named qianwen.exe.
+function pickQianwenExeFromRegValue(raw) {
+  let v = String(raw || '').trim();
+  const quoted = /^"([^"]+)"/.exec(v);
+  if (quoted) v = quoted[1];
+  v = v.replace(/,\s*-?\d+\s*$/, '').trim();
+  const exeAt = /^(.*?\.exe)(\s|$)/i.exec(v);
+  if (exeAt) v = exeAt[1];
+  if (!/^[A-Za-z]:\\/.test(v)) return '';
+  const dir = /\.[A-Za-z0-9]{2,4}$/.test(v) ? path.win32.dirname(v) : v.replace(/[\\/]+$/, '');
+  const tries = [];
+  if (/^qianwen\.exe$/i.test(path.win32.basename(v))) tries.push(v);
+  tries.push(path.win32.join(dir, 'qianwen.exe'), path.win32.join(dir, 'Application', 'qianwen.exe'));
+  return tries.find(t => fs.existsSync(t)) || '';
+}
+
+function findWindowsQianwenFromRegistry() {
+  const ps = [
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    "$roots = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
+    'Get-ItemProperty $roots -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)|$($_.DisplayIcon)|$($_.InstallLocation)|$($_.UninstallString)" -match "qianwen|tongyi" } | ForEach-Object { $_.DisplayIcon; $_.InstallLocation; $_.UninstallString }',
+    "foreach ($k in 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\qianwen.exe','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\qianwen.exe') { (Get-ItemProperty $k -ErrorAction SilentlyContinue).'(default)' }"
+  ].join('; ');
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000
+    });
+    for (const line of out.split(/\r?\n/)) {
+      const hit = pickQianwenExeFromRegValue(line);
+      if (hit) return hit;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function detectQianwenApp() {
   if (PLATFORM === 'darwin') {
     const appCandidates = [
@@ -131,19 +172,23 @@ function detectQianwenApp() {
     const localAppData = process.env.LOCALAPPDATA || path.join(HOME_DIR, 'AppData', 'Local');
     const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
     const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-    const candidates = [
-      path.join(localAppData, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(localAppData, 'Programs', 'Qianwen', 'Qianwen.exe'),
-      path.join(localAppData, 'Qianwen', 'Qianwen.exe'),
-      path.join(programFiles, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(programFiles, 'Qianwen', 'Qianwen.exe'),
-      path.join(programFilesX86, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(programFilesX86, 'Qianwen', 'Qianwen.exe')
-    ];
+    const candidates = ['QianwenApp', 'Qianwen'].flatMap(dir => [
+      path.join(programFiles, dir, 'qianwen.exe'),
+      path.join(programFiles, dir, 'Application', 'qianwen.exe'),
+      path.join(localAppData, dir, 'qianwen.exe'),
+      path.join(localAppData, dir, 'Application', 'qianwen.exe'),
+      path.join(localAppData, 'Programs', dir, 'qianwen.exe'),
+      path.join(programFilesX86, dir, 'qianwen.exe'),
+      path.join(programFilesX86, dir, 'Application', 'qianwen.exe')
+    ]);
     for (const c of candidates) {
       if (fs.existsSync(c)) {
         return { found: true, platform: 'windows', appPath: path.dirname(c), binPath: c, version: null };
       }
+    }
+    const fromRegistry = findWindowsQianwenFromRegistry();
+    if (fromRegistry) {
+      return { found: true, platform: 'windows', appPath: path.dirname(fromRegistry), binPath: fromRegistry, version: null, via: 'registry' };
     }
     return { found: false, platform: 'windows', appPath: null, binPath: null, version: null };
   }

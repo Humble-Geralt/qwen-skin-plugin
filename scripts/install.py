@@ -16,6 +16,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Windows: run every helper (powershell / clip / node) without a console window (CREATE_NO_WINDOW), otherwise each call
+# can flash an empty cmd window when the installer itself runs without a console (e.g. launched by an agent).
+_NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+
+def _sp_run(*args, **kwargs):
+    return subprocess.run(*args, **{**_NO_WINDOW, **kwargs})
+
+
+def _sp_check_output(*args, **kwargs):
+    return subprocess.check_output(*args, **{**_NO_WINDOW, **kwargs})
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SOURCE_EXT_DIR = ROOT_DIR / "extension"
 SOURCE_DAEMON = ROOT_DIR / "scripts" / "cdp-daemon.mjs"
@@ -65,6 +77,73 @@ def find_node_bin() -> str:
     return ""
 
 
+def _pick_qianwen_exe(raw):
+    """Registry value -> qianwen.exe (quoted exe with icon index, uninstaller path, or install dir)."""
+    import ntpath
+    import re
+    v = str(raw or "").strip()
+    m = re.match(r'^"([^"]+)"', v)
+    if m:
+        v = m.group(1)
+    v = re.sub(r",\s*-?\d+\s*$", "", v).strip()
+    m = re.match(r"^(.*?\.exe)(\s|$)", v, re.I)
+    if m:
+        v = m.group(1)
+    if not re.match(r"^[A-Za-z]:\\", v):
+        return ""
+    d = ntpath.dirname(v) if re.search(r"\.[A-Za-z0-9]{2,4}$", v) else v.rstrip("\\/")
+    tries = [v] if ntpath.basename(v).lower() == "qianwen.exe" else []
+    tries += [ntpath.join(d, "qianwen.exe"), ntpath.join(d, "Application", "qianwen.exe")]
+    for t in tries:
+        if os.path.exists(t):
+            return t
+    return ""
+
+
+def find_windows_qianwen_from_registry():
+    """Uninstall entries / App Paths via winreg (Unicode-safe, no console window)."""
+    try:
+        import winreg
+    except ImportError:
+        return ""
+    values = []
+    roots = [
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ]
+    for hive, key in roots:
+        try:
+            with winreg.OpenKey(hive, key) as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    try:
+                        with winreg.OpenKey(k, winreg.EnumKey(k, i)) as sub:
+                            vals = {}
+                            for name in ("DisplayName", "DisplayIcon", "InstallLocation", "UninstallString"):
+                                try:
+                                    vals[name] = str(winreg.QueryValueEx(sub, name)[0])
+                                except OSError:
+                                    vals[name] = ""
+                            if any(t in "|".join(vals.values()).lower() for t in ("qianwen", "tongyi")):
+                                values += [vals["DisplayIcon"], vals["InstallLocation"], vals["UninstallString"]]
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths\qianwen.exe") as k:
+                values.append(str(winreg.QueryValueEx(k, "")[0]))
+        except OSError:
+            pass
+    for v in values:
+        hit = _pick_qianwen_exe(v)
+        if hit:
+            return hit
+    return ""
+
+
+
 def detect_qianwen() -> dict:
     if SYSTEM == "darwin":
         for app_path in (Path("/Applications/Qianwen.app"), HOME / "Applications/Qianwen.app"):
@@ -76,17 +155,23 @@ def detect_qianwen() -> dict:
         local_app = Path(os.environ.get("LOCALAPPDATA", str(HOME / "AppData/Local")))
         pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
         pf86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        for c in [
-            local_app / "Qianwen/Application/Qianwen.exe",
-            local_app / "Programs/Qianwen/Qianwen.exe",
-            local_app / "Qianwen/Qianwen.exe",
-            pf / "Qianwen/Application/Qianwen.exe",
-            pf / "Qianwen/Qianwen.exe",
-            pf86 / "Qianwen/Application/Qianwen.exe",
-            pf86 / "Qianwen/Qianwen.exe",
-        ]:
+        cands = []
+        for d in ("QianwenApp", "Qianwen"):
+            cands += [
+                pf / d / "qianwen.exe",
+                pf / d / "Application/qianwen.exe",
+                local_app / d / "qianwen.exe",
+                local_app / d / "Application/qianwen.exe",
+                local_app / "Programs" / d / "qianwen.exe",
+                pf86 / d / "qianwen.exe",
+                pf86 / d / "Application/qianwen.exe",
+            ]
+        for c in cands:
             if c.exists():
                 return {"found": True, "platform": "windows", "binPath": str(c)}
+        hit = find_windows_qianwen_from_registry()
+        if hit:
+            return {"found": True, "platform": "windows", "binPath": hit, "via": "registry"}
         return {"found": False, "platform": "windows", "binPath": None}
 
     for c in [
@@ -104,10 +189,10 @@ def detect_qianwen() -> dict:
 def copy_clipboard(text: str) -> bool:
     try:
         if SYSTEM == "darwin":
-            return subprocess.run(["pbcopy"], input=text.encode(), timeout=2).returncode == 0
+            return _sp_run(["pbcopy"], input=text.encode(), timeout=2).returncode == 0
         if SYSTEM == "windows":
             env = {**os.environ, "QW_CLIP_TEXT": text}
-            r = subprocess.run(
+            r = _sp_run(
                 ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $env:QW_CLIP_TEXT"],
                 env=env,
                 timeout=3,
@@ -115,10 +200,10 @@ def copy_clipboard(text: str) -> bool:
             if r.returncode == 0:
                 return True
             bom_bytes = b"\xff\xfe" + text.encode("utf-16le")
-            return subprocess.run(["clip"], input=bom_bytes, timeout=2, shell=True).returncode == 0
+            return _sp_run(["clip"], input=bom_bytes, timeout=2, shell=True).returncode == 0
         for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
             if shutil.which(cmd[0]):
-                return subprocess.run(cmd, input=text.encode(), timeout=2).returncode == 0
+                return _sp_run(cmd, input=text.encode(), timeout=2).returncode == 0
     except Exception:
         pass
     return False
@@ -132,7 +217,7 @@ def stop_daemon_pid(pid_file: Path) -> None:
         if pid <= 0 or pid == os.getpid():
             return
         if SYSTEM == "windows":
-            out = subprocess.check_output(
+            out = _sp_check_output(
                 [
                     "powershell",
                     "-NoProfile",
@@ -146,7 +231,7 @@ def stop_daemon_pid(pid_file: Path) -> None:
             if "cdp-daemon.mjs" in out.lower():
                 os.kill(pid, signal.SIGTERM)
         else:
-            out = subprocess.check_output(
+            out = _sp_check_output(
                 ["ps", "-p", str(pid), "-o", "command="],
                 text=True,
                 timeout=2,
@@ -385,7 +470,7 @@ def main() -> None:
         daemon_for_teardown = (base / "cdp-daemon.mjs") if (base / "cdp-daemon.mjs").exists() else SOURCE_DAEMON
         if node_bin and daemon_for_teardown.exists():
             try:
-                subprocess.run(
+                _sp_run(
                     [node_bin, str(daemon_for_teardown), "--teardown", "--purge-data", f"--port={args.port}", "--json"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
@@ -453,7 +538,7 @@ def main() -> None:
     autostart = {"ok": False, "method": "disabled"}
     if launcher_path and node_bin and not args.no_autostart:
         try:
-            r = subprocess.run(
+            r = _sp_run(
                 [node_bin, str(daemon_dst), "--autostart=on", f"--port={args.port}", f"--ext-dir={target}", "--json"],
                 capture_output=True, text=True, timeout=20,
             )
@@ -462,7 +547,7 @@ def main() -> None:
             autostart = {"ok": False, "method": SYSTEM, "error": str(exc)[:300]}
 
     if args.launch and node_bin:
-        subprocess.run(
+        _sp_run(
             [node_bin, str(daemon_dst), "--launch", "--daemonize", f"--port={args.port}", f"--ext-dir={target}"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

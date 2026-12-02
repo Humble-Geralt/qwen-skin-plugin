@@ -93,20 +93,52 @@ $DaemonDst = Join-Path $BaseDir "cdp-daemon.mjs"
 $LogFile = Join-Path $BaseDir "cdp-daemon.log"
 Copy-Item -Path $SourceDaemon -Destination $DaemonDst -Force
 
-$Candidates = @(
-  "$env:LOCALAPPDATA\Qianwen\Application\Qianwen.exe",
-  "$env:LOCALAPPDATA\Programs\Qianwen\Qianwen.exe",
-  "$env:LOCALAPPDATA\Qianwen\Qianwen.exe",
-  "$env:ProgramFiles\Qianwen\Application\Qianwen.exe",
-  "$env:ProgramFiles\Qianwen\Qianwen.exe",
-  "${env:ProgramFiles(x86)}\Qianwen\Application\Qianwen.exe",
-  "${env:ProgramFiles(x86)}\Qianwen\Qianwen.exe"
-)
+$Candidates = @()
+foreach ($dir in @("QianwenApp", "Qianwen")) {
+  $Candidates += @(
+    "$env:ProgramFiles\$dir\qianwen.exe",
+    "$env:ProgramFiles\$dir\Application\qianwen.exe",
+    "$env:LOCALAPPDATA\$dir\qianwen.exe",
+    "$env:LOCALAPPDATA\$dir\Application\qianwen.exe",
+    "$env:LOCALAPPDATA\Programs\$dir\qianwen.exe",
+    "${env:ProgramFiles(x86)}\$dir\qianwen.exe",
+    "${env:ProgramFiles(x86)}\$dir\Application\qianwen.exe"
+  )
+}
 $QianwenExe = $null
 foreach ($c in $Candidates) {
   if ($c -and (Test-Path $c)) {
     $QianwenExe = $c
     break
+  }
+}
+if (-not $QianwenExe) {
+  # Registry fallback: uninstall entries / App Paths -> a file literally named qianwen.exe
+  $RegValues = @()
+  $RegRoots = @(
+    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+  )
+  Get-ItemProperty $RegRoots -ErrorAction SilentlyContinue |
+    Where-Object { "$($_.DisplayName)|$($_.DisplayIcon)|$($_.InstallLocation)|$($_.UninstallString)" -match "qianwen|tongyi" } |
+    ForEach-Object { $RegValues += @($_.DisplayIcon, $_.InstallLocation, $_.UninstallString) }
+  foreach ($k in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\qianwen.exe", "HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\qianwen.exe")) {
+    $RegValues += (Get-ItemProperty $k -ErrorAction SilentlyContinue).'(default)'
+  }
+  foreach ($v in $RegValues) {
+    if (-not $v) { continue }
+    $p = "$v".Trim()
+    if ($p -match '^"([^"]+)"') { $p = $Matches[1] }
+    $p = $p -replace ',\s*-?\d+\s*$', ''
+    if ($p -match '^(.*?\.exe)(\s|$)') { $p = $Matches[1] }
+    if ($p -notmatch '^[A-Za-z]:\\') { continue }
+    $dir = if ($p -match '\.[A-Za-z0-9]{2,4}$') { Split-Path $p -Parent } else { $p.TrimEnd('\') }
+    $tries = @()
+    if ((Split-Path $p -Leaf) -ieq "qianwen.exe") { $tries += $p }
+    $tries += @((Join-Path $dir "qianwen.exe"), (Join-Path $dir "Application\qianwen.exe"))
+    foreach ($t in $tries) { if (Test-Path $t) { $QianwenExe = $t; break } }
+    if ($QianwenExe) { break }
   }
 }
 

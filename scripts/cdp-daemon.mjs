@@ -30,7 +30,12 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync as execFileSyncRaw, spawn } from 'node:child_process';
+
+// Windows: every console tool we shell out to (tasklist / taskkill / reg / powershell) must run with CREATE_NO_WINDOW.
+// The watcher and resident daemon are console-less (detached / wscript), so without windowsHide Windows pops a fresh,
+// empty console window for every single call — the watcher polls every 0.7s.
+const execFileSync = (file, args, options = {}) => execFileSyncRaw(file, args, { windowsHide: true, ...options });
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -88,6 +93,7 @@ function parseArgs(argv) {
     purgeData: false,
     json: false,
     fromWatch: false,
+    expectPid: 0,
     autostart: ''
   };
   for (const arg of argv) {
@@ -102,6 +108,7 @@ function parseArgs(argv) {
     else if (arg === '--json') opts.json = true;
     else if (arg === '--watch') opts.mode = 'watch';
     else if (arg === '--from-watch') opts.fromWatch = true;
+    else if (arg.startsWith('--expect-pid=')) opts.expectPid = Number(arg.slice(13)) || 0;
     else if (arg.startsWith('--autostart=')) { opts.mode = 'autostart'; opts.autostart = arg.slice(12) === 'off' ? 'off' : 'on'; }
     else if (arg.startsWith('--port=')) opts.cdpPort = Number(arg.slice(7)) || opts.cdpPort;
     else if (arg.startsWith('--asset-port=')) opts.assetPort = Number(arg.slice(13)) || opts.assetPort;
@@ -674,25 +681,44 @@ export function buildInjectionBundle(extDir, assetBaseUrl = '') {
 
 /* ---------------- Qianwen App Detection & Launch ---------------- */
 
+// Registry value -> qianwen.exe: values can be a quoted exe with an icon index ("...\qianwen.exe",0), the uninstaller
+// ("...\Uninstall Qianwen.exe") or the install directory. Only a file literally named qianwen.exe is accepted.
+export function pickQianwenExeFromRegValue(raw, exists = fs.existsSync) {
+  let v = String(raw || '').trim();
+  const quoted = /^"([^"]+)"/.exec(v);
+  if (quoted) v = quoted[1];
+  v = v.replace(/,\s*-?\d+\s*$/, '').trim();
+  const exeAt = /^(.*?\.exe)(\s|$)/i.exec(v);
+  if (exeAt) v = exeAt[1];
+  if (!/^[A-Za-z]:\\/.test(v)) return '';
+  // an exe or an icon/other file -> its folder; anything else is the install directory itself
+  const dir = /\.[A-Za-z0-9]{2,4}$/.test(v) ? path.win32.dirname(v) : v.replace(/[\\/]+$/, '');
+  const tries = [];
+  if (/^qianwen\.exe$/i.test(path.win32.basename(v))) tries.push(v);
+  tries.push(path.win32.join(dir, 'qianwen.exe'), path.win32.join(dir, 'Application', 'qianwen.exe'));
+  return tries.find(t => exists(t)) || '';
+}
+
+const WIN_REG_QUERY_PS = [
+  // UTF-8 output: reg.exe prints in the OEM/ANSI code page and garbles Chinese user names (C:\Users\张三\...)
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  "$roots = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
+  'Get-ItemProperty $roots -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)|$($_.DisplayIcon)|$($_.InstallLocation)|$($_.UninstallString)" -match "qianwen|tongyi" } | ForEach-Object { $_.DisplayIcon; $_.InstallLocation; $_.UninstallString }',
+  "foreach ($k in 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\qianwen.exe','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\qianwen.exe') { (Get-ItemProperty $k -ErrorAction SilentlyContinue).'(default)' }"
+].join('; ');
+
 function findWindowsQianwenFromRegistry() {
-  const regKeys = [
-    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
-    'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
-    'HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
-  ];
-  for (const rootKey of regKeys) {
-    try {
-      const out = execFileSync('reg', ['query', rootKey, '/s', '/f', 'Qianwen.exe', '/d'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3000
-      });
-      const match = out.match(/([A-Za-z]:\\[^\r\n"]*?Qianwen\.exe)/i);
-      if (match && match[1] && fs.existsSync(match[1])) {
-        return match[1];
-      }
-    } catch (_) {}
-  }
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', WIN_REG_QUERY_PS], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10000
+    });
+    for (const line of out.split(/\r?\n/)) {
+      const hit = pickQianwenExeFromRegValue(line);
+      if (hit) return hit;
+    }
+  } catch (_) {}
   return '';
 }
 
@@ -713,13 +739,15 @@ function findQianwenBinary(customBin = '') {
     const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
     const progFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
     const candidates = [
-      path.join(localApp, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(localApp, 'Qianwen', 'Qianwen.exe'),
-      path.join(localApp, 'Programs', 'Qianwen', 'Qianwen.exe'),
-      path.join(progFiles, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(progFiles, 'Qianwen', 'Qianwen.exe'),
-      path.join(progFilesX86, 'Qianwen', 'Application', 'Qianwen.exe'),
-      path.join(progFilesX86, 'Qianwen', 'Qianwen.exe')
+      ...['QianwenApp', 'Qianwen'].flatMap(dir => [
+        path.join(progFiles, dir, 'qianwen.exe'),
+        path.join(progFiles, dir, 'Application', 'qianwen.exe'),
+        path.join(localApp, dir, 'qianwen.exe'),
+        path.join(localApp, dir, 'Application', 'qianwen.exe'),
+        path.join(localApp, 'Programs', dir, 'qianwen.exe'),
+        path.join(progFilesX86, dir, 'qianwen.exe'),
+        path.join(progFilesX86, dir, 'Application', 'qianwen.exe')
+      ])
     ];
     return candidates.find(p => fs.existsSync(p)) || findWindowsQianwenFromRegistry();
   }
@@ -759,7 +787,12 @@ function isQianwenProcessRunning() {
   }
 }
 
-async function quitQianwenGracefully(preferSignal = false) {
+async function quitQianwenGracefully(preferSignal = false, pid = 0) {
+  // Windows + known pid (watcher relaunch): close exactly that Qianwen process tree, never every Qianwen.exe by name
+  const byPid = process.platform === 'win32' && pid > 0;
+  const stillRunning = byPid
+    ? () => { try { process.kill(pid, 0); return true; } catch (_) { return false; } }
+    : isQianwenProcessRunning;
   try {
     if (process.platform === 'darwin' && preferSignal) {
       // SIGTERM = Chromium's graceful shutdown path (session & cookies flushed); a background agent
@@ -768,7 +801,7 @@ async function quitQianwenGracefully(preferSignal = false) {
     } else if (process.platform === 'darwin') {
       execFileSync('osascript', ['-e', 'tell application "Qianwen" to quit'], { stdio: 'ignore', timeout: 3000 });
     } else if (process.platform === 'win32') {
-      execFileSync('taskkill', ['/IM', 'Qianwen.exe'], { stdio: 'ignore', timeout: 4000 });
+      execFileSync('taskkill', byPid ? ['/T', '/PID', String(pid)] : ['/IM', 'Qianwen.exe'], { stdio: 'ignore', timeout: 4000 });
     } else {
       try { execFileSync('pkill', ['-TERM', '-x', 'qianwen'], { stdio: 'ignore' }); } catch (_) {}
       try { execFileSync('pkill', ['-TERM', '-x', 'Qianwen'], { stdio: 'ignore' }); } catch (_) {}
@@ -778,21 +811,21 @@ async function quitQianwenGracefully(preferSignal = false) {
   }
   for (let i = 0; i < 14; i++) {
     await sleep(250);
-    if (!isQianwenProcessRunning()) return true;
+    if (!stillRunning()) return true;
   }
   // Fallback when TCC blocks AppleScript on macOS or tray-minimize blocks graceful close on Windows
   try {
     if (process.platform === 'darwin') {
       execFileSync('pkill', ['-TERM', '-x', 'Qianwen'], { stdio: 'ignore' });
     } else if (process.platform === 'win32') {
-      execFileSync('taskkill', ['/T', '/F', '/IM', 'Qianwen.exe'], { stdio: 'ignore', timeout: 4000 });
+      execFileSync('taskkill', byPid ? ['/T', '/F', '/PID', String(pid)] : ['/T', '/F', '/IM', 'Qianwen.exe'], { stdio: 'ignore', timeout: 4000 });
     }
   } catch (_) {}
   for (let i = 0; i < 14; i++) {
     await sleep(250);
-    if (!isQianwenProcessRunning()) return true;
+    if (!stillRunning()) return true;
   }
-  return !isQianwenProcessRunning();
+  return !stillRunning();
 }
 
 function spawnQianwenWithCdp(binPath, cdpPort) {
@@ -1289,9 +1322,19 @@ async function runResident(opts) {
         console.error('✗ 未找到千问桌面端可执行文件（Qianwen.app / Qianwen.exe），可通过环境变量 QW_SKIN_QIANWEN_BIN 指定路径');
         process.exit(1);
       }
+      if (opts.fromWatch) {
+        // Re-check right before touching Qianwen: same process, still freshly opened, still without CDP.
+        // Anything else (a second-instance hand-off, an old session, Qianwen already gone) is left alone.
+        const now = findQianwenMainProcess(true);
+        if (!now || now.port || now.ageSec > FRESH_LAUNCH_SEC + 15 || (opts.expectPid && now.pid !== opts.expectPid)) {
+          cleanup();
+          console.error(`watch relaunch skipped: Qianwen ${now ? `${now.pid} age ${Math.round(now.ageSec)}s port ${now.port}` : 'gone'} (expected ${opts.expectPid || '-'})`);
+          process.exit(0);
+        }
+      }
       if (isQianwenProcessRunning() && !opts.noRestart) {
         if (!opts.json) console.log('✦ 检测到千问未开启换肤通道，正在平滑重启千问桌面端...');
-        const exited = await quitQianwenGracefully(opts.fromWatch);
+        const exited = await quitQianwenGracefully(opts.fromWatch, opts.fromWatch ? opts.expectPid : 0);
         if (!exited) {
           cleanup();
           console.error('✗ 无法自动退出当前运行中的千问（可能被系统弹窗拦截或最小化驻留托盘）。请先手动完全退出千问（macOS 按 ⌘Q / Windows 右键托盘退出），再重新运行一键启动器。');
@@ -1789,8 +1832,23 @@ function parseCdpPortFromArgs(args) {
 
 let winPidCache = { key: '', main: null, at: 0 };
 
-// -> { pid, ageSec, port } of Qianwen's main browser process, or null
-function findQianwenMainProcess() {
+// CIM lines "pid|ageSec|exePath|commandLine" -> the browser process (no --type=). When several qualify — e.g. a
+// short-lived second instance forwarding a shortcut click to an already-running Qianwen — the OLDEST one is the real
+// main process. An unparsable age counts as old, so a parsing hiccup can never make us restart a running session.
+export function pickWinMainProcess(out) {
+  let main = null;
+  for (const line of String(out || '').split(/\r?\n/)) {
+    const [pid, age, exe, ...rest] = line.split('|');
+    const cmd = rest.join('|');
+    if (!/^\d+$/.test(String(pid || '').trim()) || /--type=/.test(cmd)) continue;
+    const ageSec = /^\s*\d+\s*$/.test(String(age || '')) ? Number(age) : Number.POSITIVE_INFINITY;
+    if (!main || ageSec > main.ageSec) main = { pid: Number(pid), ageSec, port: parseCdpPortFromArgs(cmd), exe: String(exe || '').trim() };
+  }
+  return main;
+}
+
+// -> { pid, ageSec, port, exe? } of Qianwen's main browser process, or null
+function findQianwenMainProcess(fresh = false) {
   try {
     if (process.platform === 'darwin') {
       const out = execFileSync('ps', ['-axo', 'pid=,etime=,command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
@@ -1807,20 +1865,13 @@ function findQianwenMainProcess() {
       const pids = [...list.matchAll(/"Qianwen\.exe","(\d+)"/gi)].map(m => m[1]).sort();
       if (!pids.length) { winPidCache = { key: '', main: null, at: 0 }; return null; }
       const key = pids.join(',');
-      if (key === winPidCache.key && winPidCache.main) {
+      if (!fresh && key === winPidCache.key && winPidCache.main) {
         const age = winPidCache.main.ageSec + (Date.now() - winPidCache.at) / 1000;
         return { ...winPidCache.main, ageSec: age };
       }
-      const ps = 'Get-CimInstance Win32_Process -Filter "Name=\'Qianwen.exe\'" | ForEach-Object { "$($_.ProcessId)|$([int]((Get-Date)-$_.CreationDate).TotalSeconds)|$($_.CommandLine)" }';
-      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000, windowsHide: true });
-      let main = null;
-      for (const line of out.split(/\r?\n/)) {
-        const [pid, age, ...rest] = line.split('|');
-        const cmd = rest.join('|');
-        if (!pid || /--type=/.test(cmd)) continue;
-        main = { pid: +pid, ageSec: +age || 0, port: parseCdpPortFromArgs(cmd) };
-        break;
-      }
+      const ps = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "Name=\'Qianwen.exe\'" | ForEach-Object { "$($_.ProcessId)|$([int]((Get-Date)-$_.CreationDate).TotalSeconds)|$($_.ExecutablePath)|$($_.CommandLine)" }';
+      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000 });
+      const main = pickWinMainProcess(out);
       winPidCache = { key, main, at: Date.now() };
       return main;
     }
@@ -1948,7 +1999,8 @@ async function runWatch(opts) {
       continue;
     }
     relaunchLog.push(now);
-    const pid = spawnDaemonChild(['--launch', '--from-watch', `--port=${opts.cdpPort}`, ...extArg]);
+    const binArg = main.exe && fs.existsSync(main.exe) ? [`--bin=${main.exe}`] : [];
+    const pid = spawnDaemonChild(['--launch', '--from-watch', `--expect-pid=${main.pid}`, `--port=${opts.cdpPort}`, ...binArg, ...extArg]);
     watchLog(`Qianwen ${main.pid} opened normally (${Math.round(main.ageSec)}s ago) -> relaunch with CDP via daemon ${pid}`);
     cooldownUntil = Date.now() + 15000;
     daemonAlive = true;
@@ -1958,8 +2010,13 @@ async function runWatch(opts) {
 
 function resolveStableNodePath() {
   // Prefer a node that survives nvm / volta version switches
+  // Windows: skip per-shell / app-bundled node copies (fnm multishell, Qianwen's own agent runtime, temp dirs)
+  const ephemeral = /fnm_multishells|[\\/]Temp[\\/]|qwen-agent|[\\/]Qianwen(App)?[\\/]/i;
   const cands = process.platform === 'win32'
-    ? [process.execPath]
+    ? [
+        ...(ephemeral.test(process.execPath) ? [] : [process.execPath]),
+        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs', 'node.exe')
+      ]
     : ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node', process.execPath];
   return cands.find(p => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } }) || process.execPath;
 }
@@ -2007,7 +2064,16 @@ ${[nodeBin, ...watchArgs].map(a => `    <string>${xmlEscape(a)}</string>`).join(
     }
     if (process.platform === 'win32') {
       const q = a => `""${a}""`;
-      const vbs = `' qwen-skin-plugin: hidden autostart watcher (keeps the Qianwen skin after restarts)\r\nCreateObject("WScript.Shell").Run "${[nodeBin, ...watchArgs].map(q).join(' ')}", 0, False\r\n`;
+      // Never pop a Windows Script Host error at login: fall back to node on PATH, and do nothing if the plugin is gone
+      const vbs = [
+        `' qwen-skin-plugin: hidden autostart watcher (keeps the Qianwen skin after restarts)`,
+        'On Error Resume Next',
+        'Set fso = CreateObject("Scripting.FileSystemObject")',
+        `nodeBin = "${nodeBin}"`,
+        'If Not fso.FileExists(nodeBin) Then nodeBin = "node.exe"',
+        `If fso.FileExists("${__filename}") Then CreateObject("WScript.Shell").Run """" & nodeBin & """ ${watchArgs.map(q).join(' ')}", 0, False`,
+        ''
+      ].join('\r\n');
       fs.mkdirSync(SKIN_HOME, { recursive: true });
       // UTF-16LE + BOM: wscript reads it as Unicode, so Chinese / spaced Windows user names keep working
       fs.writeFileSync(WIN_WATCH_VBS, '\ufeff' + vbs, 'utf16le');

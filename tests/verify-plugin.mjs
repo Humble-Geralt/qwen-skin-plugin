@@ -687,7 +687,41 @@ async function checkCdpDesktopDaemon() {
       if (!mjsSrc.includes('com.qianwen-skins.watcher') || !mjsSrc.includes('QianwenSkinWatcher') || !mjsSrc.includes('qianwen-skin-watcher.desktop')) {
         errors.push('install.mjs 生成的卸载器未覆盖 LaunchAgent / HKCU Run / XDG autostart 三端自启清理');
       }
+      // Windows regressions: hidden consoles, QianwenApp install dir, registry fallback, main-process pick
+      for (const [name, src] of [['cdp-daemon.mjs', daemonSrc], ...installers.filter(([n]) => n === 'install.mjs')]) {
+        if (!/const execFileSync = \(file, args, options = \{\}\) => execFileSyncRaw\(file, args, \{ windowsHide: true/.test(src)) {
+          errors.push(`${name} 的子进程调用必须统一带 windowsHide（否则 Windows 后台守护每次调用都会弹出空白 cmd 窗口）`);
+        }
+      }
+      if (!installers.find(([n]) => n === 'install.py')[1].includes('0x08000000')) {
+        errors.push('install.py 的子进程调用必须带 CREATE_NO_WINDOW');
+      }
+      for (const [name, src] of [['cdp-daemon.mjs', daemonSrc], ...installers]) {
+        if (!src.includes('QianwenApp')) errors.push(`${name} 未覆盖 Windows 默认安装目录 Program Files\\QianwenApp`);
+      }
+      if (typeof mod.pickQianwenExeFromRegValue === 'function') {
+        const has = p => p === 'C:\\Program Files\\QianwenApp\\qianwen.exe';
+        const cases = [
+          ['"C:\\Program Files\\QianwenApp\\qianwen.exe",0', 'C:\\Program Files\\QianwenApp\\qianwen.exe'],
+          ['C:\\Program Files\\QianwenApp\\Uninstall Qianwen.exe', 'C:\\Program Files\\QianwenApp\\qianwen.exe'],
+          ['C:\\Program Files\\QianwenApp\\', 'C:\\Program Files\\QianwenApp\\qianwen.exe'],
+          ['C:\\Tools\\NotQianwen.exe', '']
+        ];
+        for (const [input, want] of cases) {
+          if (mod.pickQianwenExeFromRegValue(input, has) !== want) errors.push(`注册表兜底解析错误: ${input} -> ${mod.pickQianwenExeFromRegValue(input, has)}`);
+        }
+      } else errors.push('cdp-daemon.mjs 缺少 pickQianwenExeFromRegValue');
+      if (typeof mod.pickWinMainProcess === 'function') {
+        const m = mod.pickWinMainProcess('9001|0|C:\\q\\qianwen.exe|"qianwen.exe" qwen://x\r\n4000|3600|C:\\q\\qianwen.exe|"qianwen.exe"\r\n4100|3590|C:\\q\\qianwen.exe|qianwen.exe --type=renderer\r\n');
+        if (!m || m.pid !== 4000) errors.push('Windows 主进程识别必须选最早启动的非 --type 进程（防止第二实例被误判为新启动而重启正在使用的千问）');
+        const bad = mod.pickWinMainProcess('5000||C:\\q\\qianwen.exe|"qianwen.exe"\r\n');
+        if (!bad || bad.ageSec <= 25) errors.push('进程存活时长解析失败时必须视为老进程，不得触发重启');
+      } else errors.push('cdp-daemon.mjs 缺少 pickWinMainProcess');
+      if (!/'--expect-pid=/.test(daemonSrc) || !/\['\/T', '\/PID', String\(pid\)\]/.test(daemonSrc)) {
+        errors.push('watcher 重启千问必须带 --expect-pid 复核并按 PID 结束进程，不能按映像名杀掉全部千问');
+      }
       if (errors.length === 0) {
+        details.push('Windows：子进程全部隐藏控制台、QianwenApp 目录与注册表兜底、主进程按最早启动选取、按 PID 复核后重启');
         details.push('主千问页零常驻页面级 CDP WS + 浏览器级 Target.setDiscoverTargets 刷新自愈策略校验通过');
         details.push('持久换肤 watcher：自启注册/卸载对称、purge 先注销自启、开关只读隐藏同源页、零写入千问本体');
       }
