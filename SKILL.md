@@ -28,10 +28,12 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 - `~/.qianwen-skins/extension/`（7 套皮肤运行时与资产，浏览器网页版亦可直接加载）
 - `~/.qianwen-skins/cdp-daemon.mjs`（零依赖 CDP 桌面注入与自检守护进程）
 - 对应平台的纯英文一键启动器（macOS `launch-qianwen-skin.command` / Windows `launch-qianwen-skin.bat` / Linux `launch-qianwen-skin.sh`）
+- **自动换肤后台守护**（JSON 中 `autostart.ok: true`）：macOS `~/Library/LaunchAgents/com.qianwen-skins.watcher.plist`、Windows `HKCU\…\Run\QianwenSkinWatcher`、Linux `~/.config/autostart/qianwen-skin-watcher.desktop`。用户之后从 Dock / 启动台 / 开始菜单 / 开机自启正常打开千问，守护会在千问刚启动时把它平滑重开为换肤模式并注入，**无需每次运行启动器**；已运行一段时间的千问不会被打断。不需要时加 `--no-autostart` 安装，或执行 `node ~/.qianwen-skins/cdp-daemon.mjs --autostart=off`
 
 > 若返回 JSON 中 `"nodeAvailable": false`，请明确告知用户：Chrome / Edge 网页版已可直接加载 `extensionPath` 生效；千问桌面端 CDP 引擎需要 Node.js 18+（或先启动一次千问工作助理以自动就位内置 Node）。
 
 ## Step 3：启用并自检确认注入生效
+- 启动器只需**首次**运行一次；此后正常打开千问即自动带皮肤（见上方自动换肤后台守护）。请把这一点明确告诉用户。
 - **若当前对话就是千问桌面端自己**：先完整回报安装结果，并把一键启动器路径展示给用户；**不要在回复中途强杀自己当前进程**，提示用户双击或运行一键启动器即可平滑重启进入换肤模式：
   - macOS：`bash ~/.qianwen-skins/launch-qianwen-skin.command`（或在 Finder 双击该文件）
   - Windows（PowerShell）：`& "$HOME\.qianwen-skins\launch-qianwen-skin.bat"`（或在资源管理器双击该文件）
@@ -45,11 +47,11 @@ description: 为千问桌面端（macOS / Windows / Linux）与浏览器千问�
 
 ## Step 4：常用快捷键、切换皮肤与 DIY 导入
 - **`⌘⇧K`**（Windows / Linux：**`Ctrl+Shift+K`**）：打开或关闭「外观与皮肤」独立设置中心（也可从左下角悬浮按钮进入），自由切换 **7 套官方皮肤**（默认帘影流光、青花星穹、云间茶会、赛博霓虹、落樱书阁、墨韵宣纸、暖金夜读），或在「自定义与外部皮肤包（DIY）」区一键复制 AI 制作提示词、拖入/导入 `.qwskin.zip` / `skin.json` 皮肤包；
-- **`⌘⇧0`**（Windows / Linux：**`Ctrl+Shift+0`**）：紧急熔断，一键关闭皮肤瞬间恢复原版千问；
+- **`⌘⇧0`**（Windows / Linux：**`Ctrl+Shift+0`**）：紧急熔断，一键关闭皮肤瞬间恢复原版千问；关闭状态会被记住，之后正常打开千问保持原版，再运行一次一键启动器即可恢复皮肤；
 - **`Esc`**：跳过正在播放的全屏代码绘人开场动画。
 
 ## Step 5：一键彻底卸载（当用户说「帮我卸载千问皮肤 / 彻底删掉皮肤」）
-本插件不改动千问本体，卸载时**不需要杀掉千问进程**，直接运行对应系统的一键卸载器即可实时卸除当前页面皮肤、停止后台 CDP 守护并清空 `~/.qianwen-skins/` 目录（含克隆仓库与本地缓存）：
+本插件不改动千问本体，卸载时**不需要杀掉千问进程**，直接运行对应系统的一键卸载器即可实时卸除当前页面皮肤、停止后台 CDP 守护、注销自动换肤守护（LaunchAgent / 登录启动项 / autostart）并清空 `~/.qianwen-skins/` 目录（含克隆仓库与本地缓存）：
 - **macOS**：`bash ~/.qianwen-skins/uninstall-qianwen-skin.command`
 - **Windows PowerShell**：`cmd /c "$HOME\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause`
 - **Windows CMD**：`cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause`

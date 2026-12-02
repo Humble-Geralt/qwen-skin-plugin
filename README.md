@@ -39,6 +39,8 @@
 
 > [!TIP]
 > 千问会自动按 [`SKILL.md`](./SKILL.md) 与 [`AGENTS.md`](./AGENTS.md) 将插件部署到 `~/.qianwen-skins/`，**绝不触碰** `Qianwen.app` / `Qianwen.exe` 内部签名文件，官方自动升级也不掉皮。
+>
+> **装一次，一直生效**：安装时会注册一个轻量后台守护（macOS LaunchAgent / Windows 登录启动项 / Linux XDG autostart）。之后无论从 Dock、启动台、开始菜单还是开机自启正常打开千问，都会自动带上皮肤，不用每次再点启动器。在皮肤设置里关掉皮肤（或按 `⌘⇧0`），下次打开就保持原版；想恢复，再运行一次启动器。卸载时这个守护会一并移除。
 
 ### 手动安装（按平台展开）
 
@@ -59,7 +61,7 @@ node scripts/install.mjs --json
 # python3 scripts/install.py --json
 ```
 
-**2. 启动千问桌面端换肤模式**（也可在 Finder 中直接双击 `~/.qianwen-skins/launch-qianwen-skin.command`）
+**2. 首次立即生效**（也可在 Finder 中直接双击 `~/.qianwen-skins/launch-qianwen-skin.command`；之后正常打开千问就会自动带皮肤）
 
 ```bash
 bash ~/.qianwen-skins/launch-qianwen-skin.command
@@ -171,13 +173,13 @@ node ~/.qianwen-skins/cdp-daemon.mjs --status --json
    powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Json
    ```
 
-4. 部署完成后，按上方对应系统说明运行 `~/.qianwen-skins/launch-qianwen-skin.*`（或在浏览器加载 `~/.qianwen-skins/extension`）。
+4. 部署完成后，按上方对应系统说明运行一次 `~/.qianwen-skins/launch-qianwen-skin.*` 让皮肤立即生效（或在浏览器加载 `~/.qianwen-skins/extension`）；之后正常打开千问会自动带皮肤。
 
 </details>
 
 ### 一键彻底卸载
 
-全程**不改动千问本体文件**，卸载时**无需杀进程或重启千问**——会自动实时还原当前界面为 100% 原版、停掉后台守护并清空 `~/.qianwen-skins/` 目录。
+全程**不改动千问本体文件**，卸载时**无需杀进程或重启千问**——会自动实时还原当前界面为 100% 原版、注销自动换肤的后台守护（LaunchAgent / 登录启动项 / autostart）并清空 `~/.qianwen-skins/` 目录。
 
 可以直接对千问说：
 

@@ -214,11 +214,13 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
   NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
   if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
 fi
+launchctl bootout "gui/$(id -u)/com.qianwen-skins.watcher" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.qianwen-skins.watcher.plist" "${{XDG_CONFIG_HOME:-$HOME/.config}}/autostart/qianwen-skin-watcher.desktop"
 if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/{ext_name}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" \\
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
       "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件（千问本体零改动，已恢复原版千问）。"
@@ -280,10 +282,11 @@ rmdir "$BASE_DIR" 2>/dev/null || true
             'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
             'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
             'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+            'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v QianwenSkinWatcher /f >nul 2>&1',
             'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
             f'if exist "%BASE_DIR%\\{ext_name}" rmdir /S /Q "%BASE_DIR%\\{ext_name}"',
             'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
-            'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+            'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
             'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
             'if /I not "%~1"=="--no-pause" pause',
             'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
@@ -342,11 +345,13 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
   NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
   if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
 fi
+launchctl bootout "gui/$(id -u)/com.qianwen-skins.watcher" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.qianwen-skins.watcher.plist" "${{XDG_CONFIG_HOME:-$HOME/.config}}/autostart/qianwen-skin-watcher.desktop"
 if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/{ext_name}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/launch-qianwen-skin.sh"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件。"
 rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
@@ -368,6 +373,7 @@ def main() -> None:
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--no-clipboard", action="store_true")
+    parser.add_argument("--no-autostart", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--purge-repo", action="store_true")
     args = parser.parse_args()
@@ -387,6 +393,7 @@ def main() -> None:
                 )
             except Exception:
                 pass
+        stop_daemon_pid(base / "watcher.pid")
         stop_daemon_pid(base / "cdp-daemon.pid")
         if base != DEFAULT_BASE:
             stop_daemon_pid(DEFAULT_BASE / "cdp-daemon.pid")
@@ -397,6 +404,11 @@ def main() -> None:
             "cdp-daemon.pid",
             "cdp-daemon.log",
             "daemon-state.json",
+            "state.json",
+            "watcher.pid",
+            "watcher.log",
+            "watcher.log.1",
+            "watcher.vbs",
             "launch-qianwen-skin.command",
             "launch-qianwen-skin.bat",
             "launch-qianwen-skin.sh",
@@ -436,6 +448,19 @@ def main() -> None:
         launcher_path, relaunch_cmd, uninstaller_path, uninstall_cmd, status_cmd = write_launcher(target, daemon_dst, args.port, node_bin)
     copied = False if args.no_clipboard else copy_clipboard(str(target))
 
+    # Persistent skin: background watcher (LaunchAgent / HKCU Run / XDG autostart) re-applies the skin on every
+    # normal Qianwen launch until uninstall or the user switches the skin off in its settings.
+    autostart = {"ok": False, "method": "disabled"}
+    if launcher_path and node_bin and not args.no_autostart:
+        try:
+            r = subprocess.run(
+                [node_bin, str(daemon_dst), "--autostart=on", f"--port={args.port}", f"--ext-dir={target}", "--json"],
+                capture_output=True, text=True, timeout=20,
+            )
+            autostart = json.loads((r.stdout or "").strip() or "{}") or autostart
+        except Exception as exc:  # noqa: BLE001
+            autostart = {"ok": False, "method": SYSTEM, "error": str(exc)[:300]}
+
     if args.launch and node_bin:
         subprocess.run(
             [node_bin, str(daemon_dst), "--launch", "--daemonize", f"--port={args.port}", f"--ext-dir={target}"],
@@ -470,6 +495,7 @@ def main() -> None:
         "uninstallerPath": uninstaller_path,
         "uninstallCommand": uninstall_cmd,
         "statusCommand": status_cmd,
+        "autostart": autostart,
         "warnings": warnings,
     }
 
@@ -481,6 +507,8 @@ def main() -> None:
             print(f"✓ CDP 桌面端一键启动器: {launcher_path}")
         if status_cmd:
             print(f"✓ 注入状态自检命令: {status_cmd}")
+        if autostart.get("ok"):
+            print(f"✓ 自动换肤已开启（{autostart.get('method')}）：以后正常打开千问就有皮肤，卸载或在皮肤设置里关闭即停止")
         for w in warnings:
             print(f"⚠ {w}")
 

@@ -41,6 +41,7 @@ function parseArgs(argv) {
     uninstall: false,
     purgeRepo: false,
     copyClipboard: true,
+    autostart: true,
     cdpPort: Number(process.env.QW_SKIN_CDP_PORT || 19222)
   };
   for (let i = 0; i < argv.length; i++) {
@@ -55,6 +56,8 @@ function parseArgs(argv) {
       opts.createLauncher = false;
     } else if (a === '--launch') {
       opts.launchNow = true;
+    } else if (a === '--no-autostart') {
+      opts.autostart = false;
     } else if (a === '--no-clipboard') {
       opts.copyClipboard = false;
     } else if (a === '--json') {
@@ -72,6 +75,7 @@ function parseArgs(argv) {
   --skip-build     Use pre-built extension/ directly (default when pre-built exists)
   --no-launcher    Skip creating OS-native 1-click CDP skin launcher
   --launch         Immediately start CDP skin daemon & relaunch Qianwen in skinned mode
+  --no-autostart   Do not register the background watcher (skin then only appears after running the launcher)
   --port=<num>     CDP port for Qianwen Desktop (default: 19222)
   --no-clipboard   Skip copying extension path to clipboard
   --json           Emit machine-readable JSON summary (ideal for Qianwen / AI Agents)
@@ -262,7 +266,7 @@ for _ in $(seq 1 20); do
   sleep 1
   if "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT" >/dev/null 2>&1; then
     "$NODE_BIN" "$DAEMON_JS" --status --port="$CDP_PORT"
-    echo "✦ 换肤守护已在后台保活（退出千问会自动释放）。"
+    echo "✦ 皮肤已生效。以后从 Dock / 启动台正常打开千问也会自动带上皮肤（卸载或在皮肤设置里关闭即停止）。"
     echo "✦ 快捷键：⌘⇧K 打开皮肤设置 | ⌘⇧0 一键回退原版 | Esc 跳过开场"
     exit 0
   fi
@@ -291,12 +295,14 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
 fi
 
 echo "✦ 正在实时卸除千问皮肤并停止后台守护..."
+launchctl bootout "gui/$(id -u)/com.qianwen-skins.watcher" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.qianwen-skins.watcher.plist"
 if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 
 rm -rf "$BASE_DIR/${extFolderName}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" \\
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
       "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh" \\
       "$BASE_DIR/启动千问-大小姐皮肤.command" "$BASE_DIR/启动千问-大小姐皮肤.bat"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then
@@ -369,10 +375,11 @@ rmdir "$BASE_DIR" 2>/dev/null || true
       'if not defined NODE_BIN if exist "%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%LOCALAPPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
       'if not defined NODE_BIN if exist "%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe" set "NODE_BIN=%APPDATA%\\Qianwen\\qwen-agent\\resources\\bins\\node.exe"',
       'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+      'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v QianwenSkinWatcher /f >nul 2>&1',
       'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
       `if exist "%BASE_DIR%\\${extFolderName}" rmdir /S /Q "%BASE_DIR%\\${extFolderName}"`,
       'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
-      'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+      'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
       'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
       'echo [Qwen Skin] If loaded in Chrome/Edge web browser, remove it at chrome://extensions.',
       'if /I not "%~1"=="--no-pause" pause',
@@ -438,11 +445,12 @@ if [[ -z "$NODE_BIN" && -d "$HOME/.nvm/versions/node" ]]; then
   NVM_NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
   if [[ -n "$NVM_NODE" && -x "$NVM_NODE" ]]; then NODE_BIN="$NVM_NODE"; fi
 fi
+rm -f "\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/qianwen-skin-watcher.desktop"
 if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/${extFolderName}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/launch-qianwen-skin.sh"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件。"
 rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
@@ -475,6 +483,7 @@ function main() {
         );
       } catch (_) {}
     }
+    stopDaemonPidFile(path.join(baseDir, 'watcher.pid'));
     stopDaemonPidFile(path.join(baseDir, 'cdp-daemon.pid'));
     if (baseDir !== DEFAULT_BASE_DIR) {
       stopDaemonPidFile(path.join(DEFAULT_BASE_DIR, 'cdp-daemon.pid'));
@@ -485,6 +494,11 @@ function main() {
       'cdp-daemon.pid',
       'cdp-daemon.log',
       'daemon-state.json',
+      'state.json',
+      'watcher.pid',
+      'watcher.log',
+      'watcher.log.1',
+      'watcher.vbs',
       'launch-qianwen-skin.command',
       'launch-qianwen-skin.bat',
       'launch-qianwen-skin.sh',
@@ -565,6 +579,22 @@ function main() {
   const launcher = opts.createLauncher ? createOsLauncher(opts.target, daemonTarget, opts.cdpPort) : null;
   const copiedToClipboard = opts.copyClipboard ? tryCopyToClipboard(opts.target) : false;
 
+  // Persistent skin: register the background watcher (LaunchAgent / HKCU Run / XDG autostart) so every normal
+  // Qianwen launch (Dock, Start menu, login item) comes up skinned until uninstall or the user switches it off.
+  let autostart = { ok: false, method: 'disabled' };
+  if (launcher && opts.autostart) {
+    const r = spawnSync(
+      process.execPath,
+      [daemonTarget, '--autostart=on', `--port=${opts.cdpPort}`, `--ext-dir=${opts.target}`, '--json'],
+      { encoding: 'utf8', timeout: 20000 }
+    );
+    try {
+      autostart = JSON.parse(String(r.stdout || '').trim());
+    } catch (_) {
+      autostart = { ok: false, method: PLATFORM, error: String(r.stderr || r.error || 'unknown').slice(0, 300) };
+    }
+  }
+
   if (opts.launchNow && launcher) {
     spawnSync(
       process.execPath,
@@ -591,10 +621,14 @@ function main() {
     uninstallerPath: launcher ? launcher.uninstallerPath : null,
     uninstallCommand: launcher ? launcher.uninstallCommand : null,
     statusCommand: launcher ? launcher.statusCommand : null,
+    autostart,
     activation: {
       qianwenDesktopRecommended: launcher
         ? [
-            `直接双击或运行一键启动器：${launcher.launcherPath}`,
+            autostart.ok
+              ? '已开启自动换肤：之后每次正常打开千问（Dock / 开始菜单 / 开机自启）都会自动带上皮肤，无需再运行启动器'
+              : `自动换肤未开启（${autostart.error || autostart.method}），每次需运行一键启动器`,
+            `首次立即生效：双击或运行一键启动器 ${launcher.launcherPath}`,
             '启动器会自动以零侵入 CDP 换肤模式重启千问桌面端（不改动 Qianwen.app / Qianwen.exe 任何文件）并实时自检确认注入成功',
             `自检命令：${launcher.statusCommand}`
           ]
@@ -632,6 +666,9 @@ function main() {
   if (launcher) {
     console.log(`✓ 一键启动器    : ${launcher.launcherPath}`);
     console.log(`✓ 一键卸载器    : ${launcher.uninstallerPath}`);
+    console.log(autostart.ok
+      ? `✓ 自动换肤      : 已开启（${autostart.method}），以后正常打开千问就有皮肤，卸载或在皮肤设置里关闭即停止`
+      : `ℹ 自动换肤      : 未开启（${autostart.error || autostart.method}）`);
   }
   console.log('');
   console.log('【千问桌面端立即生效（零修改 App · 自动自检）】');

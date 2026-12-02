@@ -6,6 +6,7 @@ param(
   [int]$CdpPort = 19222,
   [switch]$NoClipboard,
   [switch]$NoLauncher,
+  [switch]$NoAutostart,
   [switch]$SkipBuild,
   [switch]$Uninstall,
   [switch]$PurgeRepo,
@@ -51,12 +52,14 @@ if ($Uninstall) {
       & $NodeBinU $DaemonForTeardown --teardown --purge-data --port=$CdpPort --json 2>$null | Out-Null
     } catch {}
   }
+  Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "QianwenSkinWatcher" -ErrorAction SilentlyContinue
+  Stop-DaemonFromPidFile (Join-Path $BaseDir "watcher.pid")
   Stop-DaemonFromPidFile (Join-Path $BaseDir "cdp-daemon.pid")
   if ($BaseDir -ne $DefaultBaseDir) {
     Stop-DaemonFromPidFile (Join-Path $DefaultBaseDir "cdp-daemon.pid")
   }
   if (Test-Path $TargetDir) { Remove-Item -Recurse -Force $TargetDir }
-  foreach ($f in @("cdp-daemon.mjs", "cdp-daemon.pid", "cdp-daemon.log", "daemon-state.json", "launch-qianwen-skin.bat", "uninstall-qianwen-skin.bat")) {
+  foreach ($f in @("cdp-daemon.mjs", "cdp-daemon.pid", "cdp-daemon.log", "daemon-state.json", "state.json", "watcher.pid", "watcher.log", "watcher.log.1", "watcher.vbs", "launch-qianwen-skin.bat", "uninstall-qianwen-skin.bat")) {
     $p = Join-Path $BaseDir $f
     if (Test-Path $p) { Remove-Item -Force $p }
   }
@@ -182,10 +185,11 @@ if (-not $NoLauncher) {
     'if not defined NODE_BIN if exist "%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%LOCALAPPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
     'if not defined NODE_BIN if exist "%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe" set "NODE_BIN=%APPDATA%\Qianwen\qwen-agent\resources\bins\node.exe"',
     'echo [Qwen Skin] Unloading skin from live Qianwen and stopping background daemon...',
+    'reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v QianwenSkinWatcher /f >nul 2>&1',
     'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
     "if exist `"%BASE_DIR%\$ExtFolderName`" rmdir /S /Q `"%BASE_DIR%\$ExtFolderName`"",
     'if exist "%BASE_DIR%\repo\SKILL.md" rmdir /S /Q "%BASE_DIR%\repo"',
-    'del /F /Q "%BASE_DIR%\cdp-daemon.mjs" "%BASE_DIR%\cdp-daemon.pid" "%BASE_DIR%\cdp-daemon.log" "%BASE_DIR%\daemon-state.json" "%BASE_DIR%\launch-qianwen-skin.bat" 2>nul',
+    'del /F /Q "%BASE_DIR%\cdp-daemon.mjs" "%BASE_DIR%\cdp-daemon.pid" "%BASE_DIR%\cdp-daemon.log" "%BASE_DIR%\daemon-state.json" "%BASE_DIR%\state.json" "%BASE_DIR%\watcher.pid" "%BASE_DIR%\watcher.log" "%BASE_DIR%\watcher.log.1" "%BASE_DIR%\watcher.vbs" "%BASE_DIR%\launch-qianwen-skin.bat" 2>nul',
     'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
     'if /I not "%~1"=="--no-pause" pause',
     'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
@@ -194,6 +198,17 @@ if (-not $NoLauncher) {
   $UninstText = ($UninstLines -join "`r`n") + "`r`n"
   [System.IO.File]::WriteAllText($UninstBatPath, $UninstText, [System.Text.ASCIIEncoding]::new())
   $UninstallCmd = "cmd /c `"$UninstBatPath`" --no-pause"
+}
+
+# Persistent skin: hidden HKCU Run watcher re-applies the skin on every normal Qianwen launch
+$Autostart = @{ ok = $false; method = "disabled" }
+if ($BatPath -and $NodeBin -and -not $NoAutostart) {
+  try {
+    $AsOut = & $NodeBin $DaemonDst --autostart=on --port=$CdpPort "--ext-dir=$TargetDir" --json 2>$null
+    if ($AsOut) { $Autostart = ($AsOut -join "`n") | ConvertFrom-Json }
+  } catch {
+    $Autostart = @{ ok = $false; method = "HKCU Run"; error = "$_" }
+  }
 }
 
 $Copied = $false
@@ -226,6 +241,7 @@ if ($Json) {
     uninstallerPath = $UninstBatPath
     uninstallCommand = $UninstallCmd
     statusCommand = $StatusCmd
+    autostart = $Autostart
     warnings = $Warnings
   } | ConvertTo-Json -Depth 4
 } else {
@@ -234,6 +250,7 @@ if ($Json) {
   Write-Host "✓ 皮肤运行时目录: $TargetDir" -ForegroundColor Green
   Write-Host "✓ CDP 守护脚本  : $DaemonDst" -ForegroundColor Green
   if ($BatPath) { Write-Host "✓ 一键启动脚本  : $BatPath" -ForegroundColor Green }
+  if ($Autostart.ok) { Write-Host "✓ 自动换肤已开启：以后正常打开千问就有皮肤（卸载或在皮肤设置里关闭即停止）" -ForegroundColor Green }
   foreach ($w in $Warnings) { Write-Host "⚠ $w" -ForegroundColor Yellow }
   Write-Host ""
   if ($BatPath) {

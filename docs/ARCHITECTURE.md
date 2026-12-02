@@ -43,7 +43,7 @@
 
 | 防线层级 | 常见脆弱做法（❌ 禁止） | 抗升级架构做法（✅ 采用） |
 |---|---|---|
-| **1. 挂载层（不碰 `.app` 内部）** | 直接魔改 `/Applications/Qianwen.app` 内的 `resources.pak` / `app.asar` / `pars_data`（每次自动更新必被覆盖，且破坏 macOS 代码签名） | **App 外部加载**：利用千问内建 Chromium 扩展能力（MV3 Extension）+ 用户目录 `~/.qianwen-skins/` 存放皮肤包与用户偏好。App 升级不会清空用户皮肤目录，仅需保持扩展加载或一行 CLI/Skill 自动重挂。 |
+| **1. 挂载层（不碰 `.app` 内部）** | 直接魔改 `/Applications/Qianwen.app` 内的 `resources.pak` / `app.asar` / `pars_data`（每次自动更新必被覆盖，且破坏 macOS 代码签名） | **App 外部加载**：利用千问内建 Chromium 扩展能力（MV3 Extension）+ 用户目录 `~/.qianwen-skins/` 存放皮肤包与用户偏好。App 升级不会清空用户皮肤目录；桌面端由用户级自动换肤守护（LaunchAgent / HKCU Run / XDG autostart）在每次正常启动时自动重挂，用户在设置里关闭皮肤后守护保持静默。 |
 | **2. 样式层（零 Hash 依赖）** | 针对 webpack CSS Module 随机类名写选择器（如 `.panel-_BNGIL`、`.shimmer-JGM7eN`，发版即失效） | **语义 Token 优先**：90% 换肤效果仅通过覆写 `@ali/qianwen-theme` 的稳定语义变量 `--ty-*` 完成；背景/立绘/开场动画采用独立的非侵入式底层/顶层 Portal 容器挂载，不侵入业务组件 DOM 树。 |
 | **3. 控制层（自愈设置入口 + 安全熔断）** | 硬编码把换肤面板插进某个深层设置弹窗索引节点，设置页一改版就打不开换肤功能 | **双入口自愈机制**：① MutationObserver 按语义文本/ARIA 角色将「外观与皮肤」选项卡自然融入千问原生「设置」面板；② 同时保留轻量快捷键（`⌘⇧K`）与左下角隐蔽调色板徽标作为兜底入口；③ 内置安全模式开关（`?qw-skin=off` 或快捷键一键回退原版），确保极端改版下绝不白屏或遮挡操作。 |
 

@@ -11,6 +11,10 @@
  *   node scripts/cdp-daemon.mjs --attach   Attach to an already running CDP-enabled Qianwen & stay resident
  *   node scripts/cdp-daemon.mjs --once     Inject once into running CDP Qianwen, verify live DOM, and exit
  *   node scripts/cdp-daemon.mjs --status   Check live CDP & DOM injection status without launching anything
+ *   node scripts/cdp-daemon.mjs --watch    Resident watcher (LaunchAgent / HKCU Run / XDG autostart): whenever the user
+ *                                          opens Qianwen normally (Dock / Start menu / login item), re-open it with CDP
+ *                                          and inject the skin — the skin persists until uninstall or switched off
+ *   node scripts/cdp-daemon.mjs --autostart=on|off   Register / remove the watcher autostart entry
  *
  * Options:
  *   --port=19222          CDP port (default: QW_SKIN_CDP_PORT || 19222)
@@ -35,6 +39,16 @@ const HOME_DIR = os.homedir();
 const SKIN_HOME = path.join(HOME_DIR, '.qianwen-skins');
 const PID_FILE = path.join(SKIN_HOME, 'cdp-daemon.pid');
 const STATE_FILE = path.join(SKIN_HOME, 'daemon-state.json');
+// Persistent user intent (survives Qianwen restarts & reboots): { autostart, enabled }
+const USER_STATE_FILE = path.join(SKIN_HOME, 'state.json');
+const WATCH_PID_FILE = path.join(SKIN_HOME, 'watcher.pid');
+const WATCH_LOG_FILE = path.join(SKIN_HOME, 'watcher.log');
+const LAUNCH_AGENT_LABEL = 'com.qianwen-skins.watcher';
+const LAUNCH_AGENT_PLIST = path.join(HOME_DIR, 'Library', 'LaunchAgents', `${LAUNCH_AGENT_LABEL}.plist`);
+const WIN_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+const WIN_RUN_VALUE = 'QianwenSkinWatcher';
+const WIN_WATCH_VBS = path.join(SKIN_HOME, 'watcher.vbs');
+const LINUX_AUTOSTART = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME_DIR, '.config'), 'autostart', 'qianwen-skin-watcher.desktop');
 
 const RUNTIME_SCRIPTS = [
   'src/storage.js',
@@ -72,7 +86,9 @@ function parseArgs(argv) {
     noRestart: false,
     daemonize: false,
     purgeData: false,
-    json: false
+    json: false,
+    fromWatch: false,
+    autostart: ''
   };
   for (const arg of argv) {
     if (arg === '--launch') opts.mode = 'launch';
@@ -84,6 +100,9 @@ function parseArgs(argv) {
     else if (arg === '--daemonize') opts.daemonize = true;
     else if (arg === '--purge-data') opts.purgeData = true;
     else if (arg === '--json') opts.json = true;
+    else if (arg === '--watch') opts.mode = 'watch';
+    else if (arg === '--from-watch') opts.fromWatch = true;
+    else if (arg.startsWith('--autostart=')) { opts.mode = 'autostart'; opts.autostart = arg.slice(12) === 'off' ? 'off' : 'on'; }
     else if (arg.startsWith('--port=')) opts.cdpPort = Number(arg.slice(7)) || opts.cdpPort;
     else if (arg.startsWith('--asset-port=')) opts.assetPort = Number(arg.slice(13)) || opts.assetPort;
     else if (arg.startsWith('--ext-dir=')) opts.extDir = arg.slice(10);
@@ -740,9 +759,13 @@ function isQianwenProcessRunning() {
   }
 }
 
-async function quitQianwenGracefully() {
+async function quitQianwenGracefully(preferSignal = false) {
   try {
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' && preferSignal) {
+      // SIGTERM = Chromium's graceful shutdown path (session & cookies flushed); a background agent
+      // using AppleScript would trigger a TCC "control Qianwen" prompt instead
+      execFileSync('pkill', ['-TERM', '-x', 'Qianwen'], { stdio: 'ignore' });
+    } else if (process.platform === 'darwin') {
       execFileSync('osascript', ['-e', 'tell application "Qianwen" to quit'], { stdio: 'ignore', timeout: 3000 });
     } else if (process.platform === 'win32') {
       execFileSync('taskkill', ['/IM', 'Qianwen.exe'], { stdio: 'ignore', timeout: 4000 });
@@ -773,6 +796,16 @@ async function quitQianwenGracefully() {
 }
 
 function spawnQianwenWithCdp(binPath, cdpPort) {
+  const bundle = process.platform === 'darwin' ? (/^(.*\.app)\/Contents\/MacOS\/[^/]+$/.exec(binPath) || [])[1] : '';
+  if (bundle) {
+    // Launch through LaunchServices (= same as clicking the Dock icon) so Qianwen is its own "responsible process":
+    // a direct child of node/Terminal would have Qianwen's self-updater writes attributed to us and blocked by
+    // macOS App Management ("已阻止 node 修改 Mac 上的 App").
+    try {
+      execFileSync('open', ['-a', bundle, '--args', `--remote-debugging-port=${cdpPort}`], { stdio: 'ignore', timeout: 8000 });
+      return 0;
+    } catch (_) {}
+  }
   const child = spawn(binPath, [`--remote-debugging-port=${cdpPort}`], {
     detached: true,
     stdio: 'ignore'
@@ -886,6 +919,32 @@ const VERIFY_DOM_EXPR = `(() => {
   };
 })()`;
 
+// Re-enable a skin the user switched off last time, when they explicitly run the launcher again
+const FORCE_ENABLE_PRELUDE =
+  'try{var __k="qw-skin-settings-v1",__s=JSON.parse(localStorage.getItem(__k)||"null");' +
+  'if(__s&&__s.enabled===false){__s.enabled=true;localStorage.setItem(__k,JSON.stringify(__s));}}catch(_){}\n';
+
+// The user's skin on/off switch lives in the qianwen.com localStorage. Read it from Qianwen's hidden same-origin
+// desktop launcher page (never from the main chat WebContents, whose native signing refuses to work while any
+// DevTools session is attached), and persist it so the autostart watcher stays idle after the user switched it off.
+async function syncUserSwitchFromSideTarget(targets) {
+  const side = (targets || []).find(t => /^https:\/\/[^/]*qianwen\.com\/desktop-pages\//i.test(String(t.url || '')) && t.webSocketDebuggerUrl);
+  if (!side) return;
+  let cli = null;
+  try {
+    cli = await openCdpClient(side.webSocketDebuggerUrl);
+    const res = await cli.send('Runtime.evaluate', { expression: 'localStorage.getItem("qw-skin-settings-v1")', returnByValue: true }, 2000);
+    const raw = res && res.result && res.result.value;
+    if (typeof raw === 'string' && raw) {
+      const st = JSON.parse(raw);
+      if (st && typeof st.enabled === 'boolean') writeUserState({ enabled: st.enabled });
+    }
+  } catch (_) {
+  } finally {
+    if (cli) { try { cli.close(); } catch (_) {} }
+  }
+}
+
 function isPageReadyForStatus(p) {
   if (!p || !p.injected || !p.hasEntryButton) return false;
   if (!p.skinEnabled || p.skinId === 'native') return true;
@@ -964,6 +1023,24 @@ function writeDaemonState(state) {
   try {
     fs.mkdirSync(SKIN_HOME, { recursive: true });
     fs.writeFileSync(STATE_FILE, JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2));
+  } catch (_) {}
+}
+
+function readUserState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(USER_STATE_FILE, 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeUserState(patch) {
+  try {
+    const prev = readUserState();
+    if (Object.keys(patch).every(k => prev[k] === patch[k])) return;
+    fs.mkdirSync(SKIN_HOME, { recursive: true });
+    fs.writeFileSync(USER_STATE_FILE, JSON.stringify({ ...prev, ...patch, updatedAt: new Date().toISOString() }, null, 2));
   } catch (_) {}
 }
 
@@ -1059,6 +1136,12 @@ async function runTeardown(opts) {
     stoppedDaemon: false,
     cleanedPages: 0
   };
+
+  // 0) Full uninstall: remove the autostart watcher FIRST, otherwise it would re-inject behind our back
+  if (opts.purgeData) {
+    result.autostart = unregisterAutostart();
+    try { fs.rmSync(USER_STATE_FILE, { force: true }); } catch (_) {}
+  }
 
   // 1) Immediately tear down injected runtime, Shadow DOM hosts & optional local data in live Qianwen pages
   try {
@@ -1177,6 +1260,10 @@ async function runResident(opts) {
     claimPidFile();
   }
 
+  // A user-initiated launch (one-click launcher) always means "I want my skin": re-arm the persistent switch
+  const forceEnableUntil = opts.mode === 'launch' && !opts.fromWatch ? Date.now() + 90 * 1000 : 0;
+  if (forceEnableUntil) writeUserState({ enabled: true });
+
   // Launch mode: ensure Qianwen is running with --remote-debugging-port
   if (opts.mode === 'launch') {
     let cdpReady = false;
@@ -1204,7 +1291,7 @@ async function runResident(opts) {
       }
       if (isQianwenProcessRunning() && !opts.noRestart) {
         if (!opts.json) console.log('✦ 检测到千问未开启换肤通道，正在平滑重启千问桌面端...');
-        const exited = await quitQianwenGracefully();
+        const exited = await quitQianwenGracefully(opts.fromWatch);
         if (!exited) {
           cleanup();
           console.error('✗ 无法自动退出当前运行中的千问（可能被系统弹窗拦截或最小化驻留托盘）。请先手动完全退出千问（macOS 按 ⌘Q / Windows 右键托盘退出），再重新运行一键启动器。');
@@ -1230,6 +1317,7 @@ async function runResident(opts) {
   let hadConnection = false;
   let consecutiveMisses = 0;
   let onceAttempts = 0;
+  let nextSwitchSyncAt = 0;
 
   function syncDaemonStateFile() {
     if (opts.mode === 'once') return;
@@ -1477,6 +1565,11 @@ async function runResident(opts) {
 
     await ensureBrowserMonitor();
 
+    if (opts.mode !== 'once' && Date.now() >= nextSwitchSyncAt) {
+      nextSwitchSyncAt = Date.now() + 4000;
+      await syncUserSwitchFromSideTarget(targets);
+    }
+
     const candidates = targets.filter(isCandidateTarget);
     const activeIds = new Set(candidates.map(t => t.id));
 
@@ -1555,6 +1648,9 @@ async function runResident(opts) {
           sharedCli.close();
           sharedCli = null;
           injectedTargets.set(target.id, preDom);
+          if (!isSettingsTarget(target) && typeof preDom.skinEnabled === 'boolean') {
+            writeUserState({ enabled: preDom.skinEnabled });
+          }
           syncDaemonStateFile();
           continue;
         }
@@ -1568,6 +1664,9 @@ async function runResident(opts) {
         }
 
         let targetBundle = bundleSource;
+        if (forceEnableUntil && Date.now() < forceEnableUntil && !isSettingsTarget(target)) {
+          targetBundle = FORCE_ENABLE_PRELUDE + bundleSource;
+        }
         if (isSettingsTarget(target)) {
           const mainState = await readMainSyncState(candidates);
           lastSettingsSyncAt = Date.now();
@@ -1580,6 +1679,9 @@ async function runResident(opts) {
         sharedCli = null;
         if (status && status.injected) {
           injectedTargets.set(target.id, status);
+          if (!isSettingsTarget(target) && typeof status.skinEnabled === 'boolean') {
+            writeUserState({ enabled: status.skinEnabled });
+          }
           if (client && keepOpen) {
             attachedClients.set(target.id, client);
             const targetId = target.id;
@@ -1652,6 +1754,311 @@ async function runResident(opts) {
   }
 }
 
+/* ---------------- Persistent Watcher (autostart) ---------------- */
+//
+// Chromium-based Qianwen only opens its DevTools port when started with --remote-debugging-port, and it is a
+// single-instance app (a 2nd launch just focuses the 1st). So "skin on every normal launch" works like this:
+//   user opens Qianwen from Dock / Start menu / login item  ->  watcher sees a *fresh* main process without the
+//   port (age <= FRESH_LAUNCH_SEC)  ->  graceful SIGTERM + relaunch with the port  ->  resident daemon injects.
+// A Qianwen that has already been running for a while is never restarted (the user may be mid-conversation).
+// Nothing inside Qianwen.app / Qianwen.exe is ever touched.
+
+const FRESH_LAUNCH_SEC = 25;
+
+function watchLog(msg) {
+  try {
+    fs.mkdirSync(SKIN_HOME, { recursive: true });
+    try {
+      if (fs.statSync(WATCH_LOG_FILE).size > 512 * 1024) fs.renameSync(WATCH_LOG_FILE, WATCH_LOG_FILE + '.1');
+    } catch (_) {}
+    fs.appendFileSync(WATCH_LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch (_) {}
+}
+
+export function parseEtime(raw) {
+  // [[dd-]hh:]mm:ss
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(String(raw || '').trim());
+  if (!m) return Infinity;
+  return (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+m[3]) * 60 + (+m[4]);
+}
+
+function parseCdpPortFromArgs(args) {
+  const m = /--remote-debugging-port=(\d+)/.exec(String(args || ''));
+  return m ? Number(m[1]) : 0;
+}
+
+let winPidCache = { key: '', main: null, at: 0 };
+
+// -> { pid, ageSec, port } of Qianwen's main browser process, or null
+function findQianwenMainProcess() {
+  try {
+    if (process.platform === 'darwin') {
+      const out = execFileSync('ps', ['-axo', 'pid=,etime=,command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+      for (const line of out.split('\n')) {
+        const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+        if (!m) continue;
+        if (!/\/Qianwen\.app\/Contents\/MacOS\/Qianwen(\s|$)/.test(m[3])) continue;
+        return { pid: +m[1], ageSec: parseEtime(m[2]), port: parseCdpPortFromArgs(m[3]) };
+      }
+      return null;
+    }
+    if (process.platform === 'win32') {
+      const list = execFileSync('tasklist', ['/FI', 'IMAGENAME eq Qianwen.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 });
+      const pids = [...list.matchAll(/"Qianwen\.exe","(\d+)"/gi)].map(m => m[1]).sort();
+      if (!pids.length) { winPidCache = { key: '', main: null, at: 0 }; return null; }
+      const key = pids.join(',');
+      if (key === winPidCache.key && winPidCache.main) {
+        const age = winPidCache.main.ageSec + (Date.now() - winPidCache.at) / 1000;
+        return { ...winPidCache.main, ageSec: age };
+      }
+      const ps = 'Get-CimInstance Win32_Process -Filter "Name=\'Qianwen.exe\'" | ForEach-Object { "$($_.ProcessId)|$([int]((Get-Date)-$_.CreationDate).TotalSeconds)|$($_.CommandLine)" }';
+      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000, windowsHide: true });
+      let main = null;
+      for (const line of out.split(/\r?\n/)) {
+        const [pid, age, ...rest] = line.split('|');
+        const cmd = rest.join('|');
+        if (!pid || /--type=/.test(cmd)) continue;
+        main = { pid: +pid, ageSec: +age || 0, port: parseCdpPortFromArgs(cmd) };
+        break;
+      }
+      winPidCache = { key, main, at: Date.now() };
+      return main;
+    }
+    const out = execFileSync('ps', ['-eo', 'pid=,etimes=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+    for (const line of out.split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(\S+)(.*)$/.exec(line);
+      if (!m) continue;
+      if (!/^(qianwen|Qianwen)$/.test(path.basename(m[3])) || /--type=/.test(m[4])) continue;
+      return { pid: +m[1], ageSec: +m[2], port: parseCdpPortFromArgs(m[4]) };
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function isResidentDaemonAlive() {
+  try {
+    const pid = Number(fs.readFileSync(PID_FILE, 'utf8').trim());
+    if (!pid) return false;
+    process.kill(pid, 0);
+    return isPidOwnedByDaemon(pid);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isPidWatcher(pid) {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2500, windowsHide: true });
+      return /cdp-daemon\.mjs/i.test(out) && /--watch/.test(out);
+    }
+    const out = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 });
+    return /cdp-daemon\.mjs/i.test(out) && /--watch/.test(out);
+  } catch (_) {
+    return false;
+  }
+}
+
+function stopWatcherProcess() {
+  try {
+    const pid = Number(fs.readFileSync(WATCH_PID_FILE, 'utf8').trim());
+    if (pid && pid !== process.pid && isPidWatcher(pid)) {
+      try { process.kill(pid, 'SIGTERM'); } catch (_) {}
+    }
+  } catch (_) {}
+  try { fs.rmSync(WATCH_PID_FILE, { force: true }); } catch (_) {}
+}
+
+function spawnDaemonChild(args) {
+  fs.mkdirSync(SKIN_HOME, { recursive: true });
+  const outFd = fs.openSync(path.join(SKIN_HOME, 'cdp-daemon.log'), 'a');
+  const child = spawn(process.execPath, [__filename, ...args], { detached: true, windowsHide: true, stdio: ['ignore', outFd, outFd] });
+  child.unref();
+  try { fs.closeSync(outFd); } catch (_) {}
+  return child.pid;
+}
+
+async function runWatch(opts) {
+  // Newest watcher wins (re-install / login item / LaunchAgent restart never leaves two of us running)
+  stopWatcherProcess();
+  fs.mkdirSync(SKIN_HOME, { recursive: true });
+  fs.writeFileSync(WATCH_PID_FILE, String(process.pid));
+  const release = () => {
+    try {
+      if (Number(fs.readFileSync(WATCH_PID_FILE, 'utf8').trim()) === process.pid) fs.rmSync(WATCH_PID_FILE, { force: true });
+    } catch (_) {}
+  };
+  process.on('SIGINT', () => { release(); process.exit(0); });
+  process.on('SIGTERM', () => { release(); process.exit(0); });
+  watchLog(`watcher started (pid ${process.pid}, cdp :${opts.cdpPort})`);
+
+  const handledPids = new Set();
+  const relaunchLog = [];
+  let cooldownUntil = 0;
+  let daemonCheckAt = 0;
+  let daemonAlive = false;
+  const extArg = opts.extDir ? [`--ext-dir=${opts.extDir}`] : [];
+
+  while (true) {
+    await sleep(700);
+    const st = readUserState();
+    if (st.autostart === false) {
+      watchLog('autostart switched off -> watcher exits');
+      release();
+      process.exit(0);
+    }
+    if (st.enabled === false) continue; // user switched the skin off: stay out of the way
+    if (Date.now() < cooldownUntil) continue;
+
+    const main = findQianwenMainProcess();
+    if (!main) {
+      daemonAlive = false;
+      continue;
+    }
+
+    if (main.port) {
+      // Qianwen already has its CDP channel (our relaunch or the one-click launcher): make sure a daemon serves it
+      if (Date.now() >= daemonCheckAt) {
+        daemonAlive = isResidentDaemonAlive();
+        daemonCheckAt = Date.now() + (daemonAlive ? 5000 : 1500);
+      }
+      if (!daemonAlive) {
+        const pid = spawnDaemonChild(['--attach', `--port=${main.port}`, ...extArg]);
+        watchLog(`Qianwen ${main.pid} has CDP :${main.port} but no daemon -> attach daemon ${pid}`);
+        daemonAlive = true;
+        daemonCheckAt = Date.now() + 8000;
+        cooldownUntil = Date.now() + 4000;
+      }
+      continue;
+    }
+
+    if (handledPids.has(main.pid)) continue;
+    handledPids.add(main.pid);
+    if (handledPids.size > 64) handledPids.delete(handledPids.values().next().value);
+    if (main.ageSec > FRESH_LAUNCH_SEC) {
+      watchLog(`Qianwen ${main.pid} has been running ${Math.round(main.ageSec)}s without CDP -> leave it alone (skin returns on next launch)`);
+      continue;
+    }
+    const now = Date.now();
+    while (relaunchLog.length && now - relaunchLog[0] > 5 * 60 * 1000) relaunchLog.shift();
+    if (relaunchLog.length >= 3) {
+      watchLog(`Qianwen ${main.pid}: 3 relaunches within 5 min -> back off`);
+      continue;
+    }
+    relaunchLog.push(now);
+    const pid = spawnDaemonChild(['--launch', '--from-watch', `--port=${opts.cdpPort}`, ...extArg]);
+    watchLog(`Qianwen ${main.pid} opened normally (${Math.round(main.ageSec)}s ago) -> relaunch with CDP via daemon ${pid}`);
+    cooldownUntil = Date.now() + 15000;
+    daemonAlive = true;
+    daemonCheckAt = Date.now() + 15000;
+  }
+}
+
+function resolveStableNodePath() {
+  // Prefer a node that survives nvm / volta version switches
+  const cands = process.platform === 'win32'
+    ? [process.execPath]
+    : ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node', process.execPath];
+  return cands.find(p => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } }) || process.execPath;
+}
+
+function xmlEscape(v) {
+  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function registerAutostart(opts) {
+  const nodeBin = resolveStableNodePath();
+  const watchArgs = [__filename, '--watch', `--port=${opts.cdpPort}`];
+  if (opts.extDir) watchArgs.push(`--ext-dir=${opts.extDir}`);
+  writeUserState({ autostart: true });
+  try {
+    if (process.platform === 'darwin') {
+      const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LAUNCH_AGENT_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+${[nodeBin, ...watchArgs].map(a => `    <string>${xmlEscape(a)}</string>`).join('\n')}
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>AbandonProcessGroup</key><true/>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin</string></dict>
+  <key>StandardOutPath</key><string>${xmlEscape(WATCH_LOG_FILE)}</string>
+  <key>StandardErrorPath</key><string>${xmlEscape(WATCH_LOG_FILE)}</string>
+</dict>
+</plist>
+`;
+      fs.mkdirSync(path.dirname(LAUNCH_AGENT_PLIST), { recursive: true });
+      fs.writeFileSync(LAUNCH_AGENT_PLIST, plist);
+      const domain = `gui/${process.getuid()}`;
+      try { execFileSync('launchctl', ['bootout', `${domain}/${LAUNCH_AGENT_LABEL}`], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
+      try {
+        execFileSync('launchctl', ['bootstrap', domain, LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 });
+      } catch (_) {
+        execFileSync('launchctl', ['load', '-w', LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 });
+      }
+      return { ok: true, method: 'LaunchAgent', path: LAUNCH_AGENT_PLIST };
+    }
+    if (process.platform === 'win32') {
+      const q = a => `""${a}""`;
+      const vbs = `' qwen-skin-plugin: hidden autostart watcher (keeps the Qianwen skin after restarts)\r\nCreateObject("WScript.Shell").Run "${[nodeBin, ...watchArgs].map(q).join(' ')}", 0, False\r\n`;
+      fs.mkdirSync(SKIN_HOME, { recursive: true });
+      // UTF-16LE + BOM: wscript reads it as Unicode, so Chinese / spaced Windows user names keep working
+      fs.writeFileSync(WIN_WATCH_VBS, '\ufeff' + vbs, 'utf16le');
+      execFileSync('reg', ['add', WIN_RUN_KEY, '/v', WIN_RUN_VALUE, '/t', 'REG_SZ', '/d', `wscript.exe "${WIN_WATCH_VBS}"`, '/f'], { stdio: 'ignore', timeout: 5000 });
+      spawnDetachedWatcher(nodeBin, watchArgs);
+      return { ok: true, method: 'HKCU Run', path: WIN_WATCH_VBS };
+    }
+    const shq = a => `"${String(a).replace(/(["\\$`])/g, '\\$1')}"`;
+    const desktop = `[Desktop Entry]
+Type=Application
+Name=Qianwen Skin Watcher
+Comment=Keeps the Qianwen skin after restarts (qwen-skin-plugin)
+Exec=${[nodeBin, ...watchArgs].map(shq).join(' ')}
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+`;
+    fs.mkdirSync(path.dirname(LINUX_AUTOSTART), { recursive: true });
+    fs.writeFileSync(LINUX_AUTOSTART, desktop);
+    spawnDetachedWatcher(nodeBin, watchArgs);
+    return { ok: true, method: 'XDG autostart', path: LINUX_AUTOSTART };
+  } catch (err) {
+    return { ok: false, method: process.platform, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+function spawnDetachedWatcher(nodeBin, watchArgs) {
+  const child = spawn(nodeBin, watchArgs, { detached: true, windowsHide: true, stdio: 'ignore' });
+  child.unref();
+}
+
+function unregisterAutostart() {
+  const removed = [];
+  try {
+    if (process.platform === 'darwin') {
+      try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${LAUNCH_AGENT_LABEL}`], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
+      if (fs.existsSync(LAUNCH_AGENT_PLIST)) { fs.rmSync(LAUNCH_AGENT_PLIST, { force: true }); removed.push(LAUNCH_AGENT_PLIST); }
+    } else if (process.platform === 'win32') {
+      try { execFileSync('reg', ['delete', WIN_RUN_KEY, '/v', WIN_RUN_VALUE, '/f'], { stdio: 'ignore', timeout: 5000 }); removed.push(`${WIN_RUN_KEY}\\${WIN_RUN_VALUE}`); } catch (_) {}
+      if (fs.existsSync(WIN_WATCH_VBS)) { fs.rmSync(WIN_WATCH_VBS, { force: true }); removed.push(WIN_WATCH_VBS); }
+    } else if (fs.existsSync(LINUX_AUTOSTART)) {
+      fs.rmSync(LINUX_AUTOSTART, { force: true });
+      removed.push(LINUX_AUTOSTART);
+    }
+    stopWatcherProcess();
+    if (fs.existsSync(SKIN_HOME)) writeUserState({ autostart: false });
+    return { ok: true, method: process.platform === 'darwin' ? 'LaunchAgent' : process.platform === 'win32' ? 'HKCU Run' : 'XDG autostart', removed };
+  } catch (err) {
+    return { ok: false, method: process.platform, error: err && err.message ? err.message : String(err), removed };
+  }
+}
+
 /* ---------------- Main Entry ---------------- */
 
 function safeRealpath(p) {
@@ -1696,7 +2103,17 @@ if (isDirectRun) {
     }
     process.exit(0);
   }
-  if (opts.mode === 'status') {
+  if (opts.mode === 'watch') {
+    runWatch(opts).catch(err => {
+      watchLog(`✗ watcher crashed: ${err && err.stack ? err.stack : err}`);
+      process.exit(1);
+    });
+  } else if (opts.mode === 'autostart') {
+    const result = opts.autostart === 'off' ? unregisterAutostart() : registerAutostart(opts);
+    if (opts.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    else console.log(result.ok ? `✓ 自动换肤已${opts.autostart === 'off' ? '关闭' : '开启'}（${result.method}）` : `✗ 自动换肤设置失败: ${result.error}`);
+    process.exit(result.ok ? 0 : 1);
+  } else if (opts.mode === 'status') {
     runStatus(opts);
   } else if (opts.mode === 'teardown') {
     runTeardown(opts).catch(err => {

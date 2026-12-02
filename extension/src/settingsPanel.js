@@ -2373,7 +2373,7 @@
                     </div>
                     <div class="qw-kbd-row">
                       <div class="qw-row-copy">
-                        <strong>彻底卸载桌面端皮肤插件与后台守护</strong>
+                        <strong>彻底卸载桌面端皮肤插件与自动换肤守护</strong>
                         <small>双击 <code>~/.qianwen-skins/${IS_MAC ? 'uninstall-qianwen-skin.command' : IS_WIN ? 'uninstall-qianwen-skin.bat' : 'uninstall-qianwen-skin.sh'}</code>，或复制下方一键卸载命令执行（Chrome / Edge 网页版在 <code>chrome://extensions</code> 点「移除」即可）</small>
                       </div>
                       <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="copy-uninstall-cmd">

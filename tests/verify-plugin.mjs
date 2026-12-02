@@ -659,8 +659,37 @@ async function checkCdpDesktopDaemon() {
       if (!daemonSrc.includes('Target.setDiscoverTargets')) {
         errors.push('cdp-daemon.mjs 缺少浏览器级 Target.setDiscoverTargets 监听');
       }
+      // Persistent skin (autostart watcher) invariants
+      if (typeof mod.parseEtime !== 'function' || mod.parseEtime('05:07') !== 307 || mod.parseEtime('1-02:03:04') !== 93784) {
+        errors.push('watcher 进程存活时长解析 parseEtime 异常');
+      }
+      for (const needle of ['--watch', 'registerAutostart', 'unregisterAutostart', 'FRESH_LAUNCH_SEC', 'syncUserSwitchFromSideTarget']) {
+        if (!daemonSrc.includes(needle)) errors.push(`cdp-daemon.mjs 缺少持久换肤能力: ${needle}`);
+      }
+      if (!/if \(opts\.purgeData\) \{\s*result\.autostart = unregisterAutostart\(\);/.test(daemonSrc)) {
+        errors.push('--teardown --purge-data 必须先注销自启 watcher，否则卸载后会被重新注入');
+      }
+      if (!/desktop-pages/.test(daemonSrc.slice(daemonSrc.indexOf('async function syncUserSwitchFromSideTarget')).slice(0, 600))) {
+        errors.push('皮肤开关同步只能读取隐藏的 desktop-pages 同源页，严禁附着主对话页');
+      }
+      const installers = ['install.mjs', 'install.py', 'install.ps1'].map(f => [f, fs.readFileSync(path.join(ROOT, 'scripts', f), 'utf8')]);
+      for (const [name, src] of [['cdp-daemon.mjs', daemonSrc], ...installers]) {
+        for (const line of src.split('\n')) {
+          if (/(writeFileSync|rmSync|unlinkSync|renameSync|Remove-Item|Set-Content|write_text|defaults write|plutil -replace|PlistBuddy)/.test(line) && /Qianwen\.(app|exe)/.test(line)) {
+            errors.push(`${name} 存在写入千问本体的操作（违反零侵入）: ${line.trim().slice(0, 120)}`);
+          }
+        }
+        if (name !== 'cdp-daemon.mjs' && !(src.includes('watcher.pid') && src.includes('state.json'))) {
+          errors.push(`${name} 卸载清单未包含 watcher.pid / state.json`);
+        }
+      }
+      const [, mjsSrc] = installers[0];
+      if (!mjsSrc.includes('com.qianwen-skins.watcher') || !mjsSrc.includes('QianwenSkinWatcher') || !mjsSrc.includes('qianwen-skin-watcher.desktop')) {
+        errors.push('install.mjs 生成的卸载器未覆盖 LaunchAgent / HKCU Run / XDG autostart 三端自启清理');
+      }
       if (errors.length === 0) {
         details.push('主千问页零常驻页面级 CDP WS + 浏览器级 Target.setDiscoverTargets 刷新自愈策略校验通过');
+        details.push('持久换肤 watcher：自启注册/卸载对称、purge 先注销自启、开关只读隐藏同源页、零写入千问本体');
       }
     } catch (err) {
       errors.push(`buildInjectionBundle 校验失败: ${err.message}`);
