@@ -15,3 +15,4 @@ scratch/
 # Raw source assets & personal reference screenshots (keep repo lean & private-safe)
 assets/official_raw/
 assets/reference/
+__pycache__/
