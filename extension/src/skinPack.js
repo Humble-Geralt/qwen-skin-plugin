@@ -36,8 +36,7 @@
     'amber-atelier',
     'veil',
     'velvet-veil',
-    'breeze',
-    'azure-breeze'
+    'breeze'
   ]);
   const VALID_PARTICLE_TYPES = new Set(['stardust', 'pearls', 'cyber', 'sakura', 'inkgold', 'embers']);
 
@@ -682,6 +681,17 @@
       if (wallpaperFocus) intro.wallpaperFocus = wallpaperFocus;
       if (rawManifest.intro.bridge === 'curtain' || rawManifest.intro.bridge === 'none') intro.bridge = rawManifest.intro.bridge;
       if (rawManifest.intro.titleAlign === 'right') intro.titleAlign = 'right';
+      if (Array.isArray(rawManifest.intro.crops)) {
+        const crops = rawManifest.intro.crops
+          .map(c => {
+            const pt = normPoint(c);
+            const z = Number(c && c.z);
+            return pt ? { ...pt, z: Number.isFinite(z) ? Math.min(4, Math.max(1.4, z)) : 2.5 } : null;
+          })
+          .filter(Boolean)
+          .slice(0, 4);
+        if (crops.length === 4) intro.crops = crops;
+      }
     }
 
     const accentPresets = Array.isArray(rawManifest.accentPresets) && rawManifest.accentPresets.length

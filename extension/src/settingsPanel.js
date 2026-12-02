@@ -1988,7 +1988,7 @@
               <section class="qw-tab-pane is-active" data-pane="skins" aria-label="皮肤方案">
                 <div class="qw-sec">
                   <div class="qw-sec-head">
-                    <span class="qw-sec-title">官方内置皮肤方案（8 套全开）</span>
+                    <span class="qw-sec-title">官方内置皮肤方案（7 套全开）</span>
                     <span class="qw-sec-sub">点击卡片即刻切换，无需刷新页面</span>
                   </div>
                   <div class="qw-skin-grid" data-role="skin-grid"></div>

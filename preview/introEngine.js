@@ -334,6 +334,8 @@
     line: { color: '#eadcff', width: 1.05, glow: 0.8, head: '#ffe2b0', order: 'focus', maxStrokes: 1400 },
     revealDur: 1.6, revealEase: 'outCubic', feather: 5,
     glint: '#ffe0a8', camera: 1.3,
+    // 蓄力抽空：显影前黑场 → 四连闪特写 → 闪白冲击（与宣传片同一套节拍）
+    stutter: true,
     anchors: f => ({ a: { x: 0.1, y: 0.12 } })
   };
   SIGS.breeze = {
@@ -346,7 +348,7 @@
   const STYLE_ALIAS = {
     'porcelain-starlight': 'porcelain', 'cloud-milktea': 'milktea', 'neon-cyber': 'neon',
     'sakura-twilight': 'sakura', 'ink-jade': 'ink', 'amber-atelier': 'amber',
-    'velvet-veil': 'veil', 'azure-breeze': 'breeze'
+    'velvet-veil': 'veil'
   };
 
   /* ------------------------------------------------------------------------
@@ -469,7 +471,7 @@
   .qi-root[data-style="veil"] .qi-sub{color:#d9c8ff}
   .qi-root[data-style="veil"] .qi-line{color:rgba(240,230,255,.82)}
 
-  /* 08 风起青岚 · 随风吹入 */
+  /* breeze · 随风吹入（浅色水彩壁纸可选的开场手法） */
   .qi-root[data-style="breeze"] .qi-type{color:#262b5a}
   .qi-root[data-style="breeze"] .qi-kicker{color:#7b86d6}
   .qi-root[data-style="breeze"] .qi-title{color:#3a48b8;text-shadow:0 2px 0 rgba(255,255,255,.9),0 14px 34px rgba(90,100,220,.2)}
@@ -565,6 +567,14 @@
       C[k] = v;
     });
 
+    // 蓄力抽空（veil 默认开）：显影前 1.5s 黑场 + 四连闪；未自定义 reveal 时整体顺延 1.5s 让出节拍
+    const stutterOn = opts.stutter != null ? !!opts.stutter : !!sig.stutter;
+    const STUT = { gap: 1.5, hits: [1.0, 0.6, 0.4, 0.2] }; // 相对 reveal 往前数（秒 × timeScale）
+    if (stutterOn && !(opts.cues && Number.isFinite(opts.cues.reveal))) {
+      const st = STUT.gap * timeScale;
+      C.reveal += st; C.glint += st; C.handoff += st; C.end += st;
+    }
+
     // optional dedicated intro image + bridge transition into the theme wallpaper
     const introSrc = (cfg.introImage && cfg.introImage.src) || '';
     const bridge = introSrc && cfg.bridge !== 'none' ? (cfg.bridge || 'curtain') : null;
@@ -659,7 +669,7 @@
       }
       const wFocus = { x: geo.x + fNorm.x * geo.w, y: geo.y + fNorm.y * geo.h };
       const toScreenIn = (g0, n) => ({ x: g0.x + clamp(n.x, -0.2, 1.2) * g0.w, y: g0.y + clamp(n.y, -0.2, 1.2) * g0.h });
-      let focus = wFocus, A, perfC = wpC;
+      let focus = wFocus, A, perfC = wpC, perfGeo = geo;
       if (introImg && bridge) {
         // the performance happens on the dedicated intro image, framed full-bleed
         const ii = cfg.introImage || {};
@@ -671,6 +681,7 @@
         const dw2 = introImg.naturalWidth * s2, dh2 = introImg.naturalHeight * s2;
         const cx2 = Number.isFinite(ii.centerX) ? clamp(ii.centerX) : 0.5, cy2 = Number.isFinite(ii.centerY) ? clamp(ii.centerY) : 0.45;
         const g2 = { x: (W - dw2) * cx2, y: (H - dh2) * cy2, w: dw2, h: dh2 };
+        perfGeo = g2;
         pg.imageSmoothingQuality = 'high';
         pg.drawImage(introImg, g2.x, g2.y, g2.w, g2.h);
         const fN2 = ii.focus && Number.isFinite(ii.focus.x) ? { x: clamp(ii.focus.x), y: clamp(ii.focus.y) } : { x: 0.5, y: 0.4 };
@@ -681,6 +692,18 @@
         A = toScreenIn(geo, anc.a || fNorm);
       }
       A.x = clamp(A.x, 24, W - 24); A.y = clamp(A.y, 24, H - 24);
+
+      // 蓄力抽空的四连闪特写：皮肤包 intro.crops（表演画面的归一化坐标 + 放大倍数）由远到近收向瞳孔；缺省围绕瞳孔自动取
+      const crops = (Array.isArray(cfg.crops) && cfg.crops.length >= 4 ? cfg.crops.slice(0, 4) : null)
+        ? cfg.crops.slice(0, 4).map(c => { const pt = toScreenIn(perfGeo, c); return { x: pt.x, y: pt.y, z: clamp(Number(c.z) || 2.5, 1.4, 4) }; })
+        : [
+          { x: focus.x + 0.18 * W, y: focus.y + 0.3 * H, z: 2.2 },
+          { x: focus.x - 0.04 * W, y: focus.y + 0.3 * H, z: 2.4 },
+          { x: focus.x - 0.16 * W, y: focus.y + 0.1 * H, z: 2.7 },
+          { x: focus.x, y: focus.y, z: 3.1 }
+        ];
+      const stutHits = STUT.hits.map(h => C.reveal - h * timeScale);
+      const stutGap = C.reveal - STUT.gap * timeScale;
 
       const reduced = reduceMotion() || opts.reduced;
       if (reduced) return runReduced(wpC);
@@ -890,7 +913,8 @@
         const camEnd = C.glint + 0.95 * timeScale;
         let cq = 1 - E.inOutCubic(win(t, 0, camEnd));
         if (sk >= 0) cq *= 1 - E.outCubic(clamp(sk / 0.38));
-        const s = (1 + ((perfC !== wpC ? Math.min(sig.camera, 1.12) : sig.camera) - 1) * cq) * (bridge ? 1 + 0.07 * E.inCubic(win(t, bs, be)) : 1);
+        const punch = stutterOn && sk < 0 && t >= C.reveal ? 1 + 0.075 * Math.exp(-(t - C.reveal) / 0.32) : 1; // 显影瞬间的镜头冲击
+        const s = (1 + ((perfC !== wpC ? Math.min(sig.camera, 1.12) : sig.camera) - 1) * cq) * (bridge ? 1 + 0.07 * E.inCubic(win(t, bs, be)) : 1) * punch;
         const ox = (W * 0.5 - focus.x) * 0.3 * cq, oy = (H * 0.5 - focus.y) * 0.3 * cq;
         const camT = (g, d) => g.setTransform(d * s, 0, 0, d * s, d * (focus.x + ox - focus.x * s), d * (focus.y + oy - focus.y * s));
 
@@ -989,6 +1013,32 @@
         }
         out.setTransform(1, 0, 0, 1, 0, 0);
         S.screen && S.screen(out, t, p, ctx, dpr, sk);
+
+        // 蓄力抽空：黑场 → 四连闪特写 → 显影闪白（跳过开场时不演）
+        if (stutterOn && sk < 0 && t >= stutGap - 0.01 && t < C.reveal + 0.7) {
+          out.setTransform(1, 0, 0, 1, 0, 0);
+          if (t < C.reveal) {
+            let k = -1;
+            for (let i = 0; i < stutHits.length; i++) if (t >= stutHits[i]) k = i;
+            if (t >= stutGap && k < 0) {
+              out.fillStyle = '#05040a'; out.fillRect(0, 0, canvas.width, canvas.height);
+            } else if (k >= 0) {
+              const c = crops[k], z = c.z * (1 + 0.05 * win(t, stutHits[k], stutHits[k] + 0.4 * timeScale));
+              const sw = W / z, sh = H / z, sx = clamp(c.x - sw / 2, 0, W - sw), sy = clamp(c.y - sh / 2, 0, H - sh);
+              out.imageSmoothingQuality = 'high';
+              out.drawImage(perfC, sx * dpr, sy * dpr, sw * dpr, sh * dpr, 0, 0, canvas.width, canvas.height);
+            }
+          }
+          let fl = 0;
+          const hit = (tt, a, tau) => { if (t >= tt && t < tt + tau * 6) fl = Math.max(fl, a * Math.exp(-(t - tt) / tau)); };
+          hit(C.reveal, 0.9, 0.11);
+          stutHits.forEach(tt => hit(tt, 0.28, 0.05));
+          if (fl > 0.003) {
+            out.globalCompositeOperation = 'screen'; out.globalAlpha = fl;
+            out.fillStyle = '#fff7ec'; out.fillRect(0, 0, canvas.width, canvas.height);
+            out.globalAlpha = 1; out.globalCompositeOperation = 'source-over';
+          }
+        }
 
         // curtain pass: old shot → velvet → new theme, wind follows the curtain
         if (bridge && t >= bs) {
@@ -1569,7 +1619,7 @@
     }
   };
 
-  /* 08 · 风起青岚 —— 一阵风从左吹来，水彩随风铺开，发丝般的光带掠过 */
+  /* breeze —— 一阵风从左吹来，水彩随风铺开，发丝般的光带掠过（供 DIY 浅色皮肤选用） */
   SIGNATURES.breeze = {
     ambient(g, t, p, c) {
       g.save();

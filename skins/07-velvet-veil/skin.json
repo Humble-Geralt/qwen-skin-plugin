@@ -1,37 +1,66 @@
 {
   "schemaVersion": 1,
   "id": "velvet-veil",
-  "order": 2,
+  "order": 1,
   "name": "帘影流光",
   "subtitle": "紫幔光缝 · 电影暗色",
-  "badge": "电影暗色",
+  "badge": "默认主打",
   "baseGround": "dark",
-  "description": "千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝斜切过脸庞。深紫暗场稳稳托住左侧文字，电影感拉满。",
+  "description": "开场：千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝劈开画面；帘幕扫过之后落在宽屏壁纸上，深紫暗场稳稳托住左侧文字，电影感拉满。",
   "assets": {
     "wallpaper": "assets/wallpaper.jpg",
+    "introImage": "assets/intro.jpg",
     "mascotChibi": "assets/mascot-chibi.png",
     "mascotFullbody": "assets/mascot-fullbody.png"
   },
   "intro": {
     "style": "veil",
+    "bridge": "curtain",
+    "titleAlign": "right",
     "kicker": "LADY QWEN · VELVET VEIL",
     "title": "帘影流光 · 千问帮我",
     "line": "「帘子拉开了——今天想让大小姐帮你搞定什么？」",
     "focus": {
-      "x": 0.672,
+      "x": 0.37,
       "y": 0.44
     },
     "anchor": {
       "x": 0.1,
-      "y": 0.12
-    }
+      "y": 0.74
+    },
+    "wallpaperFocus": {
+      "x": 0.68,
+      "y": 0.22
+    },
+    "crops": [
+      {
+        "x": 0.69,
+        "y": 0.704,
+        "z": 2.3
+      },
+      {
+        "x": 0.375,
+        "y": 0.713,
+        "z": 2.4
+      },
+      {
+        "x": 0.271,
+        "y": 0.481,
+        "z": 2.7
+      },
+      {
+        "x": 0.477,
+        "y": 0.38,
+        "z": 3.1
+      }
+    ]
   },
   "defaults": {
     "wpOpacity": 0.92,
     "wpBlur": 0,
     "surfaceOpacity": 0.8,
     "scrimOpacity": 0.62,
-    "wpPosX": 86,
+    "wpPosX": 80,
     "radiusStyle": "soft",
     "mascotMode": "none",
     "mascotOpacity": 0.9,

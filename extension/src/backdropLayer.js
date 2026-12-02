@@ -39,7 +39,6 @@
     amber: 'amber',
     'velvet-veil': 'veil',
     veil: 'veil',
-    'azure-breeze': 'breeze',
     breeze: 'breeze'
   };
 
@@ -1540,6 +1539,8 @@
           titleAlign: intro.titleAlign === 'right' ? 'right' : 'left',
           focus: safeIntroImageUrl ? intro.wallpaperFocus || null : intro.focus || null,
           anchors: !safeIntroImageUrl && intro.anchor ? { a: intro.anchor } : null,
+          // 蓄力抽空四连闪的特写位置（表演画面归一化坐标 + 放大倍数），缺省由引擎围绕瞳孔自动取
+          crops: Array.isArray(intro.crops) ? intro.crops : null,
           kicker: intro.kicker || 'LADY QWEN',
           title: intro.title || skin.name || '千问大小姐',
           subtitle: intro.subtitle || '',
