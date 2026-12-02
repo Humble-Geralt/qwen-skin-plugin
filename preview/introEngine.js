@@ -189,52 +189,95 @@
       }
     }
     const NB = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-    const vis = new Uint8Array(N);
-    const raw = [];
     const sx = W / aw, sy = H / ah;
-    for (let y = 1; y < ah - 1; y++) {
-      for (let x = 1; x < aw - 1; x++) {
-        const i0 = y * aw + x;
-        if (EM[i0] !== 2 || vis[i0]) continue;
-        const pts = [x, y];
-        vis[i0] = 1;
-        let cx = x, cy = y, pd = -1;
-        for (let guard = 0; guard < 600; guard++) {
-          let best = -1, bs = -1e9, bj = -1;
-          for (let k = 0; k < 8; k++) {
-            const nx = cx + NB[k][0], ny = cy + NB[k][1];
-            if (nx < 1 || ny < 1 || nx >= aw - 1 || ny >= ah - 1) continue;
-            const j = ny * aw + nx;
-            if (!EM[j] || vis[j]) continue;
-            let dd = pd < 0 ? 0 : Math.abs(k - pd) % 8; dd = Math.min(dd, 8 - dd);
-            const sc = -dd + (EM[j] === 2 ? 0.4 : 0);
-            if (sc > bs) { bs = sc; best = k; bj = j; }
+    const raw = [];
+    function trace(E, minN, fold) {
+      const vis = new Uint8Array(N);
+      for (let y = 1; y < ah - 1; y++) {
+        for (let x = 1; x < aw - 1; x++) {
+          const i0 = y * aw + x;
+          if (E[i0] !== 2 || vis[i0]) continue;
+          const pts = [x, y];
+          vis[i0] = 1;
+          let cx = x, cy = y, pd = -1;
+          for (let guard = 0; guard < 600; guard++) {
+            let best = -1, bs = -1e9, bj = -1;
+            for (let k = 0; k < 8; k++) {
+              const nx = cx + NB[k][0], ny = cy + NB[k][1];
+              if (nx < 1 || ny < 1 || nx >= aw - 1 || ny >= ah - 1) continue;
+              const j = ny * aw + nx;
+              if (!E[j] || vis[j]) continue;
+              let dd = pd < 0 ? 0 : Math.abs(k - pd) % 8; dd = Math.min(dd, 8 - dd);
+              const sc = -dd + (E[j] === 2 ? 0.4 : 0);
+              if (sc > bs) { bs = sc; best = k; bj = j; }
+            }
+            if (best < 0) break;
+            cx += NB[best][0]; cy += NB[best][1];
+            vis[bj] = 1; pts.push(cx, cy); pd = best;
           }
-          if (best < 0) break;
-          cx += NB[best][0]; cy += NB[best][1];
-          vis[bj] = 1; pts.push(cx, cy); pd = best;
-        }
-        const n = pts.length / 2;
-        if (n < 7) continue;
-        // smooth staircase (moving average r=2) and resample every 3rd point
-        const out = [];
-        let wsum = 0, len = 0, px = 0, py = 0;
-        for (let k = 0; k < n; k += 3) {
-          let ax = 0, ay = 0, cc = 0;
-          for (let o = -2; o <= 2; o++) {
-            const j = Math.min(n - 1, Math.max(0, k + o));
-            ax += pts[j * 2]; ay += pts[j * 2 + 1]; cc++;
+          const n = pts.length / 2;
+          if (n < minN) continue;
+          // smooth staircase (moving average r=2) and resample every 3rd point
+          const out = [];
+          let wsum = 0, len = 0, px = 0, py = 0;
+          for (let k = 0; k < n; k += 3) {
+            let ax = 0, ay = 0, cc = 0;
+            for (let o = -2; o <= 2; o++) {
+              const j = Math.min(n - 1, Math.max(0, k + o));
+              ax += pts[j * 2]; ay += pts[j * 2 + 1]; cc++;
+            }
+            const X = (ax / cc) * sx, Y = (ay / cc) * sy;
+            if (out.length) len += Math.hypot(X - px, Y - py);
+            out.push(X, Y); px = X; py = Y;
+            wsum += weight(ax / cc, ay / cc);
           }
-          const X = (ax / cc) * sx, Y = (ay / cc) * sy;
-          if (out.length) len += Math.hypot(X - px, Y - py);
-          out.push(X, Y); px = X; py = Y;
-          wsum += weight(ax / cc, ay / cc);
+          if (out.length < 6) continue;
+          const w = wsum / (out.length / 2);
+          raw.push({ pts: new Float32Array(out), len, w, fold });
         }
-        if (out.length < 6) continue;
-        const w = wsum / (out.length / 2);
-        raw.push({ pts: new Float32Array(out), len, w });
       }
     }
+    trace(EM, 7, false);
+
+    /* 第二道：粗尺度布料褶皱。帘幕、衣褶这类大块柔和明暗在细尺度下没有强边缘，
+       画面会空出一大块。对重度模糊后的亮度做局部对比度归一的边缘检测，取长而顺的褶皱线；
+       和细线重合的丢掉，只补细线没覆盖到的地方。 */
+    const blur = (src, r) => {
+      const t = new Float32Array(N), o = new Float32Array(N), k = 2 * r + 1;
+      for (let y = 0; y < ah; y++) { let acc = 0; const row = y * aw;
+        for (let x = -r; x <= r; x++) acc += src[row + Math.min(aw - 1, Math.max(0, x))];
+        for (let x = 0; x < aw; x++) { t[row + x] = acc / k; acc += src[row + Math.min(aw - 1, x + r + 1)] - src[row + Math.max(0, x - r)]; } }
+      for (let x = 0; x < aw; x++) { let acc = 0;
+        for (let y = -r; y <= r; y++) acc += t[Math.min(ah - 1, Math.max(0, y)) * aw + x];
+        for (let y = 0; y < ah; y++) { o[y * aw + x] = acc / k; acc += t[Math.min(ah - 1, y + r + 1) * aw + x] - t[Math.max(0, y - r) * aw + x]; } }
+      return o;
+    };
+    const LB = blur(blur(blur(L, 6), 6), 6);
+    const M2 = new Float32Array(N), Q2 = new Uint8Array(N);
+    for (let y = 1; y < ah - 1; y++) {
+      for (let x = 1; x < aw - 1; x++) {
+        const i = y * aw + x;
+        const gx = (LB[i - aw + 1] + 2 * LB[i + 1] + LB[i + aw + 1]) - (LB[i - aw - 1] + 2 * LB[i - 1] + LB[i + aw - 1]);
+        const gy = (LB[i + aw - 1] + 2 * LB[i + aw] + LB[i + aw + 1]) - (LB[i - aw - 1] + 2 * LB[i - aw] + LB[i - aw + 1]);
+        M2[i] = Math.sqrt(gx * gx + gy * gy);
+        const q = Math.round(Math.atan2(gy, gx) / (Math.PI / 4));
+        Q2[i] = ((q % 4) + 4) % 4;
+      }
+    }
+    const LOC = blur(blur(M2, 18), 18);
+    const EM2 = new Uint8Array(N);
+    for (let y = 1; y < ah - 1; y++) {
+      for (let x = 1; x < aw - 1; x++) {
+        const i = y * aw + x, m = M2[i];
+        if (m < 3) continue;
+        const nn = m / (LOC[i] + 3);
+        if (nn < 0.7) continue;
+        const [dx, dy] = OFF[Q2[i]];
+        if (m < M2[i + dy * aw + dx] || m < M2[i - dy * aw - dx]) continue;
+        EM2[i] = nn >= 0.95 ? 2 : 1;
+      }
+    }
+    trace(EM2, 14, true);
     const res = { strokes: raw };
     analysisCache.set(key, res);
     return res;
@@ -717,14 +760,34 @@
       const perfKey = perfC === wpC ? src : introSrc;
       const an = traceStrokes(perfC, W, H, `${perfKey.slice(0, 64)}|${perfKey.length}|${W}x${H}|${posX}|${posY}|${perfC === wpC ? 'wp' : 'intro'}`, focus);
       const ls = sig.line;
-      let strokes = an.strokes
-        .filter(s => s.w > 0.06 || s.len > 60)
+      const foldQuota = Math.round(ls.maxStrokes * 0.22);
+      const fine = an.strokes
+        .filter(s => !s.fold && (s.w > 0.06 || s.len > 60))
         .map(s => ({ s, score: s.len * (0.12 + s.w * s.w) }))
         .sort((a, b) => b.score - a.score)
-        .slice(0, ls.maxStrokes)
+        .slice(0, ls.maxStrokes - foldQuota)
         .map(o => o.s);
+      // 褶皱线只补细线没画到的地方：大半和已画细线落在同一 10px 格里的算重复，丢掉
+      const OC = 10, ogw = Math.ceil(W / OC) + 1, ogh = Math.ceil(H / OC) + 1, occ = new Uint8Array(ogw * ogh);
+      for (const s of fine) {
+        if (s.len < 60) continue;
+        const p = s.pts;
+        for (let k = 0; k < p.length; k += 2) {
+          const X = (p[k] / OC) | 0, Y = (p[k + 1] / OC) | 0;
+          if (X < ogw && Y < ogh) occ[Y * ogw + X] = 1;
+        }
+      }
+      const folds = an.strokes.filter(s => {
+        if (!s.fold || s.len < 50) return false;
+        const p = s.pts; let hit = 0;
+        for (let k = 0; k < p.length; k += 2) if (occ[((p[k + 1] / OC) | 0) * ogw + ((p[k] / OC) | 0)]) hit++;
+        return hit / (p.length / 2) <= 0.5;
+      }).sort((a, b) => b.len - a.len).slice(0, foldQuota);
+      let strokes = fine.concat(folds);
       const maxD = farthest(focus.x, focus.y, W, H);
-      const drawSpan = C.reveal + 0.25 - C.draw;
+      // 蓄力抽空时显影前 1.5s 已经黑场：勾线必须在黑场前画完，远处的帘幕褶皱才看得到
+      const drawEnd = stutterOn ? C.reveal - STUT.gap * timeScale - 0.15 * timeScale : C.reveal + 0.25;
+      const drawSpan = drawEnd - C.draw;
       const sr = rng(9001 + styleKey.length * 31);
       strokes = strokes.map(s => {
         const p = s.pts;
@@ -737,7 +800,7 @@
         }
         const dur = clamp(s.len / (W * 0.5), 0.14, 0.5) * timeScale;
         const t0 = C.draw + key * (drawSpan - 0.35 * timeScale) + sr() * 0.12 * timeScale;
-        return { pts: p, t0, dur, n: p.length / 2, drawn: 0, alpha: 0.32 + 0.68 * clamp(s.w * 1.4), wmul: 0.7 + sr() * 0.6 };
+        return { pts: p, t0, dur, n: p.length / 2, drawn: 0, alpha: s.fold ? 0.5 + 0.3 * clamp(s.len / 400) : 0.32 + 0.68 * clamp(s.w * 1.4), wmul: 0.7 + sr() * 0.6 };
       }).sort((a, b) => a.t0 - b.t0);
       const lineC = mk(W * dpr, H * dpr), lg = lineC.getContext('2d');
       lg.setTransform(dpr, 0, 0, dpr, 0, 0);
