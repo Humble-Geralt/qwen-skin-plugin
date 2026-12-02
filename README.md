@@ -9,11 +9,15 @@
   一句口令丢给千问即可零侵入安装，自带<strong>「终帧即壁纸」全屏开场</strong>与<strong>独立设置中心</strong>，官方升级永不掉皮。
 </p>
 
+https://github.com/user-attachments/assets/da9a4912-3258-450d-ad55-fd3769a01be1
+
+<p align="center"><sub>▲ 开场预览（1080p · 27 秒 · 有配乐，点开声音更好）｜ 仓库内同款文件：<a href="./assets/readme/qianwen-intro-1080p.mp4"><code>assets/readme/qianwen-intro-1080p.mp4</code></a></sub></p>
+
 <p align="center">
   <img src="https://img.shields.io/badge/平台支持-macOS%20%7C%20Windows%20%7C%20Linux-182144?style=flat-square&labelColor=090D1E" alt="支持平台" />
   <img src="https://img.shields.io/badge/架构-CDP%20零侵入%20%2B%20----ty--*%20语义变量-182144?style=flat-square&labelColor=090D1E&color=D6A54A" alt="抗升级架构" />
   <img src="https://img.shields.io/badge/阅读对比度-WCAG%20AA%20全线通过-182144?style=flat-square&labelColor=090D1E&color=4FA879" alt="WCAG AA 对比度" />
-  <img src="https://img.shields.io/badge/主题风格-8%20套内置全开%20%2B%20DIY%20皮肤包导入-182144?style=flat-square&labelColor=090D1E&color=6D8FE8" alt="主题风格数量" />
+  <img src="https://img.shields.io/badge/主题风格-7%20套内置全开%20%2B%20DIY%20皮肤包导入-182144?style=flat-square&labelColor=090D1E&color=6D8FE8" alt="主题风格数量" />
 </p>
 
 <p align="center">
@@ -247,7 +251,7 @@ cmd /c "%USERPROFILE%\.qianwen-skins\uninstall-qianwen-skin.bat" --no-pause
 
 | 皮肤 | 勾线 | 显影 | 点睛 / 落款 |
 |---|---|---|---|
-| **默认 · 帘影流光** | 淡紫线稿从瞳孔描出，显影前黑场抽空、耳坠 → 唇角 → 左眼 → 瞳孔四连闪特写 | 闪白冲击，一道暖金光缝沿画中斜光劈开成全彩 | 标题被光「擦亮」，紫色天鹅绒帘幕横扫拂过，落到宽屏壁纸上，侧栏与输入框分层入场 |
+| **默认 · 帘影流光** | 淡紫线稿从瞳孔描出，连帘幕的柔和褶皱也一起勾出；显影前黑场抽空、耳坠 → 唇角 → 左眼 → 瞳孔四连闪特写 | 闪白冲击，一道暖金光缝沿画中斜光劈开成全彩 | 「千问大小姐 · 驾到」被光「擦亮」，紫色天鹅绒帘幕横扫拂过，落到宽屏壁纸上，侧栏与输入框分层入场 |
 | 01 青花星穹 | 星点闪烁，鎏金线从瞳孔向外描 | 青花釉色从折扇晕开，釉裂金边 + 金粉 | 扇面扫光，鎏金字逐字点亮 |
 | 02 云间茶会 | 香芋紫拉花线稿 | 奶茶旋涡从杯口卷开 | 「千问帮我」，珍珠落下弹跳成省略号 |
 | 03 赛博霓虹 | 全息扫描线自上而下扫出线框 | 切片故障 + RGB 分离锁定全彩 | 准星锁定瞳孔 `LINK · OK`，标题乱码解码 |
@@ -279,7 +283,7 @@ IntroEngine.cues
       <img src="./assets/readme/skin-07-velvet-veil.jpg" width="100%" alt="帘影流光 Velvet Veil" />
       <p>
         <strong>帘影流光 · Velvet Veil</strong> &nbsp;<code>暗色</code> <code>默认主题</code><br/>
-        默认主题：大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝劈开画面；帘幕扫过后落在宽屏壁纸上，人物让位右侧、左侧深紫暗场托住文字，主字对比度 15.75:1。
+        默认主题：大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝劈开画面；帘幕扫过后落在宽屏壁纸上（大小姐拢袖端坐丝绒扶手椅），人物让位右侧、左侧深紫暗场托住文字，主字对比度 15.75:1。
       </p>
     </td>
   </tr>
