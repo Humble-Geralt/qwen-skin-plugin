@@ -966,8 +966,16 @@ async function syncUserSwitchFromSideTarget(targets) {
   let cli = null;
   try {
     cli = await openCdpClient(side.webSocketDebuggerUrl);
-    const res = await cli.send('Runtime.evaluate', { expression: 'localStorage.getItem("qw-skin-settings-v1")', returnByValue: true }, 2000);
-    const raw = res && res.result && res.result.value;
+    const res = await cli.send('Runtime.evaluate', {
+      expression: 'JSON.stringify([localStorage.getItem("qw-skin-settings-v1"), localStorage.getItem("qw-skin-uninstall-request-v1")])',
+      returnByValue: true
+    }, 2000);
+    const [raw, uninstallAt] = JSON.parse((res && res.result && res.result.value) || '[]');
+    if (uninstallAt) {
+      // 设置中心「彻底卸载」: consume the request first (a later re-install must not uninstall itself), then wipe
+      await cli.send('Runtime.evaluate', { expression: 'localStorage.removeItem("qw-skin-uninstall-request-v1")' }, 2000).catch(() => {});
+      if (Date.now() - Number(uninstallAt) < 10 * 60 * 1000) return 'uninstall';
+    }
     if (typeof raw === 'string' && raw) {
       const st = JSON.parse(raw);
       if (st && typeof st.enabled === 'boolean') writeUserState({ enabled: st.enabled });
@@ -1053,6 +1061,7 @@ async function injectIntoTarget(target, bundleSource, keepSessionOpen = false) {
 }
 
 function writeDaemonState(state) {
+  if (pluginFilesGone()) return;
   try {
     fs.mkdirSync(SKIN_HOME, { recursive: true });
     fs.writeFileSync(STATE_FILE, JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2));
@@ -1070,6 +1079,7 @@ function readUserState() {
 
 function writeUserState(patch) {
   try {
+    if (pluginFilesGone()) return;
     const prev = readUserState();
     if (Object.keys(patch).every(k => prev[k] === patch[k])) return;
     fs.mkdirSync(SKIN_HOME, { recursive: true });
@@ -1173,6 +1183,7 @@ async function runTeardown(opts) {
   // 0) Full uninstall: remove the autostart watcher FIRST, otherwise it would re-inject behind our back
   if (opts.purgeData) {
     result.autostart = unregisterAutostart();
+    result.stoppedProcesses = stopOtherPluginProcesses();
     try { fs.rmSync(USER_STATE_FILE, { force: true }); } catch (_) {}
   }
 
@@ -1267,9 +1278,11 @@ async function runTeardown(opts) {
   }
   try { fs.rmSync(STATE_FILE, { force: true }); } catch (_) {}
 
+  if (opts.wipeHome) result.wiped = wipeSkinHome();
+
   if (opts.json) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  } else {
+  } else if (!opts.wipeHome) {
     console.log(
       `✓ 已实时卸除千问页面皮肤（清理 ${result.cleanedPages} 个活跃页面，后台守护${result.stoppedDaemon ? '已停止' : '未运行'}）`
     );
@@ -1576,6 +1589,10 @@ async function runResident(opts) {
 
   // Resident loop: browser-level Target.setDiscoverTargets + zero persistent page WS on main Qianwen tabs
   while (true) {
+    if (pluginFilesGoneFor(6000)) {
+      cleanupAll();
+      process.exit(0);
+    }
     let targets = null;
     try {
       targets = await httpGetJson(`http://127.0.0.1:${opts.cdpPort}/json/list`, 1800);
@@ -1610,7 +1627,11 @@ async function runResident(opts) {
 
     if (opts.mode !== 'once' && Date.now() >= nextSwitchSyncAt) {
       nextSwitchSyncAt = Date.now() + 4000;
-      await syncUserSwitchFromSideTarget(targets);
+      if ((await syncUserSwitchFromSideTarget(targets)) === 'uninstall') {
+        // Leave our own CDP sessions first so the teardown below talks to clean pages, then remove everything
+        cleanupAll();
+        await runTeardown({ ...opts, purgeData: true, wipeHome: true, json: false });
+      }
     }
 
     const candidates = targets.filter(isCandidateTarget);
@@ -1808,7 +1829,23 @@ async function runResident(opts) {
 
 const FRESH_LAUNCH_SEC = 25;
 
+// The plugin files were deleted (uninstall by hand / by an agent / by our own wipe): every background process must
+// go away quietly — and never recreate ~/.qianwen-skins (logs, pid files, state) behind the user's back.
+function pluginFilesGone() {
+  return !fs.existsSync(__filename);
+}
+
+// Exit decisions need the files to stay gone for a while: a re-install overwrites cdp-daemon.mjs and must not make a
+// running watcher think the plugin was uninstalled (it would remove the brand-new login item).
+let filesGoneSince = 0;
+function pluginFilesGoneFor(ms) {
+  if (!pluginFilesGone()) { filesGoneSince = 0; return false; }
+  if (!filesGoneSince) filesGoneSince = Date.now();
+  return Date.now() - filesGoneSince >= ms;
+}
+
 function watchLog(msg) {
+  if (pluginFilesGone()) return;
   try {
     fs.mkdirSync(SKIN_HOME, { recursive: true });
     try {
@@ -1923,6 +1960,7 @@ function stopWatcherProcess() {
 }
 
 function spawnDaemonChild(args) {
+  if (pluginFilesGone()) return 0;
   fs.mkdirSync(SKIN_HOME, { recursive: true });
   const outFd = fs.openSync(path.join(SKIN_HOME, 'cdp-daemon.log'), 'a');
   const child = spawn(process.execPath, [__filename, ...args], { detached: true, windowsHide: true, stdio: ['ignore', outFd, outFd] });
@@ -1954,6 +1992,11 @@ async function runWatch(opts) {
 
   while (true) {
     await sleep(700);
+    if (pluginFilesGoneFor(6000)) {
+      // Deleted without the uninstaller: take our own login item with us, then leave without touching the disk
+      removeAutostartEntries();
+      process.exit(0);
+    }
     const st = readUserState();
     if (st.autostart === false) {
       watchLog('autostart switched off -> watcher exits');
@@ -2039,7 +2082,7 @@ function registerAutostart(opts) {
   <key>Label</key><string>${LAUNCH_AGENT_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-${[nodeBin, ...watchArgs].map(a => `    <string>${xmlEscape(a)}</string>`).join('\n')}
+${['/bin/sh', '-c', '[ -f "$1" ] || exit 0; exec "$0" "$@"', nodeBin, ...watchArgs].map(a => `    <string>${xmlEscape(a)}</string>`).join('\n')}
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -2055,11 +2098,18 @@ ${[nodeBin, ...watchArgs].map(a => `    <string>${xmlEscape(a)}</string>`).join(
       fs.writeFileSync(LAUNCH_AGENT_PLIST, plist);
       const domain = `gui/${process.getuid()}`;
       try { execFileSync('launchctl', ['bootout', `${domain}/${LAUNCH_AGENT_LABEL}`], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
-      try {
-        execFileSync('launchctl', ['bootstrap', domain, LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 });
-      } catch (_) {
-        execFileSync('launchctl', ['load', '-w', LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 });
+      // bootout finishes asynchronously: a bootstrap fired right after it can fail with "Input/output error" and leave
+      // no watcher at all, so retry until launchd really knows the job
+      const loaded = () => { try { execFileSync('launchctl', ['print', `${domain}/${LAUNCH_AGENT_LABEL}`], { stdio: 'ignore', timeout: 3000 }); return true; } catch (_) { return false; } };
+      const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      for (let i = 0; i < 25 && loaded(); i++) nap(200); // wait for the old job to be fully gone
+      for (let i = 0; i < 25 && !loaded(); i++) {
+        if (i) nap(400);
+        try { execFileSync('launchctl', ['bootstrap', domain, LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 }); } catch (_) {
+          try { execFileSync('launchctl', ['load', '-w', LAUNCH_AGENT_PLIST], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
+        }
       }
+      if (!loaded()) return { ok: false, method: 'LaunchAgent', path: LAUNCH_AGENT_PLIST, error: 'launchctl bootstrap failed' };
       return { ok: true, method: 'LaunchAgent', path: LAUNCH_AGENT_PLIST };
     }
     if (process.platform === 'win32') {
@@ -2102,6 +2152,69 @@ X-GNOME-Autostart-enabled=true
 function spawnDetachedWatcher(nodeBin, watchArgs) {
   const child = spawn(nodeBin, watchArgs, { detached: true, windowsHide: true, stdio: 'ignore' });
   child.unref();
+}
+
+// Login item only (no state writes): used when the plugin files are already gone
+function removeAutostartEntries() {
+  try {
+    if (process.platform === 'darwin') {
+      try { fs.rmSync(LAUNCH_AGENT_PLIST, { force: true }); } catch (_) {}
+      // bootout last: it also stops this very process when we are the LaunchAgent's watcher
+      try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${LAUNCH_AGENT_LABEL}`], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
+    } else if (process.platform === 'win32') {
+      try { execFileSync('reg', ['delete', WIN_RUN_KEY, '/v', WIN_RUN_VALUE, '/f'], { stdio: 'ignore', timeout: 5000 }); } catch (_) {}
+      try { fs.rmSync(WIN_WATCH_VBS, { force: true }); } catch (_) {}
+    } else {
+      try { fs.rmSync(LINUX_AUTOSTART, { force: true }); } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+// Every other process running THIS installed cdp-daemon.mjs (watchers, resident / attach / launch daemons) — not just
+// the ones recorded in pid files, so a duplicate watcher from a concurrent install can never survive an uninstall.
+function stopOtherPluginProcesses() {
+  const me = path.resolve(__filename).toLowerCase();
+  const pids = [];
+  try {
+    if (process.platform === 'win32') {
+      const ps = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "CommandLine like \'%cdp-daemon.mjs%\'" | ForEach-Object { "$($_.ProcessId)|$($_.CommandLine)" }';
+      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 8000 });
+      for (const line of out.split(/\r?\n/)) {
+        const i = line.indexOf('|');
+        if (i > 0 && line.slice(i + 1).toLowerCase().includes(me)) pids.push(Number(line.slice(0, i)));
+      }
+    } else {
+      const out = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+      for (const line of out.split('\n')) {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+        if (m && m[2].toLowerCase().includes(me)) pids.push(Number(m[1]));
+      }
+    }
+  } catch (_) {}
+  const stopped = [];
+  for (const pid of pids) {
+    if (!pid || pid === process.pid) continue;
+    try { process.kill(pid, 'SIGTERM'); stopped.push(pid); } catch (_) {}
+  }
+  return stopped;
+}
+
+// Remove ~/.qianwen-skins entirely (settings-panel uninstall). Windows keeps our own log handle open until we exit,
+// so whatever is still locked is removed by a hidden helper a moment after this process is gone.
+function wipeSkinHome() {
+  try { process.chdir(HOME_DIR); } catch (_) {}
+  try { fs.rmSync(SKIN_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); } catch (_) {}
+  if (!fs.existsSync(SKIN_HOME)) return { ok: true, path: SKIN_HOME };
+  if (process.platform === 'win32') {
+    try {
+      const helper = spawn('cmd.exe', ['/d', '/c', `ping -n 4 127.0.0.1 >nul & rmdir /s /q "${SKIN_HOME}"`], {
+        detached: true, windowsHide: true, stdio: 'ignore', cwd: HOME_DIR
+      });
+      helper.unref();
+      return { ok: true, path: SKIN_HOME, deferred: true };
+    } catch (_) {}
+  }
+  return { ok: false, path: SKIN_HOME };
 }
 
 function unregisterAutostart() {

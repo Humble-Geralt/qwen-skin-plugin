@@ -559,6 +559,11 @@
             ]) {
               localStorage.removeItem(k);
             }
+            // Desktop (CDP) only: ask the resident daemon to remove files + autostart. It reads this flag through the
+            // hidden same-origin desktop-pages target, consumes it, then uninstalls everything.
+            if (options.requestUninstall && root.__QWEN_SKIN_CDP_MODE__) {
+              localStorage.setItem('qw-skin-uninstall-request-v1', String(Date.now()));
+            }
           }
         } catch (_) {}
         try {
@@ -587,7 +592,9 @@
       }
 
       if (options.showNotice) {
-        showToast('已卸除当前页皮肤并清空本地缓存（如需彻底删除文件请运行一键卸载脚本）');
+        showToast(options.requestUninstall && root.__QWEN_SKIN_CDP_MODE__
+          ? '正在彻底卸载：皮肤文件与自动换肤守护会在几秒内全部删除，千问保持原版'
+          : '已卸除当前页皮肤并清空本地缓存（如需彻底删除文件请运行一键卸载脚本）');
       }
       return { ok: true, purged: purgeData };
     },

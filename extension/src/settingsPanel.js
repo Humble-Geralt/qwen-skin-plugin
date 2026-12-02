@@ -10,6 +10,8 @@
   const Z_INDEX = 2147483645;
   const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
   const IS_WIN = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent || '');
+  // 桌面端（CDP 注入）才有本地文件与后台守护可删；网页版扩展只清页面与本地缓存
+  const isDesktopCdp = () => !!(typeof globalThis !== 'undefined' && globalThis.__QWEN_SKIN_CDP_MODE__);
   const UNINSTALL_CMD = IS_MAC
     ? 'bash ~/.qianwen-skins/uninstall-qianwen-skin.command'
     : IS_WIN
@@ -2363,12 +2365,14 @@
                   <div class="qw-card qw-kbd-list">
                     <div class="qw-kbd-row">
                       <div class="qw-row-copy">
-                        <strong>清空全部皮肤数据并卸除当前页</strong>
-                        <small>立即删除本地保存的 DIY 自定义皮肤包与配置，移除当前页面所有皮肤层与悬浮按钮，恢复纯原版千问</small>
+                        <strong>${isDesktopCdp() ? '一键彻底卸载（删除全部文件）' : '清空全部皮肤数据并卸除当前页'}</strong>
+                        <small>${isDesktopCdp()
+                          ? '立即移除皮肤与 DIY 皮肤包、清空配置，停止自动换肤守护并删除 <code>~/.qianwen-skins</code> 下全部文件；千问恢复纯原版，本体不受影响'
+                          : '立即删除本地保存的 DIY 自定义皮肤包与配置，移除当前页面所有皮肤层与悬浮按钮，恢复纯原版千问'}</small>
                       </div>
                       <button type="button" class="qw-btn qw-btn-danger qw-btn-sm" data-action="purge-teardown" data-role="purge-teardown-btn">
                         ${ICONS.trash}
-                        <span>清空并卸除</span>
+                        <span>${isDesktopCdp() ? '彻底卸载' : '清空并卸除'}</span>
                       </button>
                     </div>
                     <div class="qw-kbd-row">
@@ -3209,19 +3213,19 @@
           const btn = shadowRoot.querySelector('[data-role="purge-teardown-btn"]');
           if (!pendingPurgeConfirm) {
             pendingPurgeConfirm = true;
-            if (btn) btn.querySelector('span').textContent = '确认清空并卸除？';
+            if (btn) btn.querySelector('span').textContent = isDesktopCdp() ? '确认彻底卸载？' : '确认清空并卸除？';
             if (pendingPurgeTimer) clearTimeout(pendingPurgeTimer);
             pendingPurgeTimer = setTimeout(() => {
               pendingPurgeConfirm = false;
               const b = shadowRoot && shadowRoot.querySelector('[data-role="purge-teardown-btn"]');
-              if (b && b.querySelector('span')) b.querySelector('span').textContent = '清空并卸除';
+              if (b && b.querySelector('span')) b.querySelector('span').textContent = isDesktopCdp() ? '彻底卸载' : '清空并卸除';
             }, 4000);
             return;
           }
           pendingPurgeConfirm = false;
           if (pendingPurgeTimer) clearTimeout(pendingPurgeTimer);
           if (typeof runtime.teardownFromPage === 'function') {
-            Promise.resolve(runtime.teardownFromPage({ purgeData: true, showNotice: true })).catch(() => {});
+            Promise.resolve(runtime.teardownFromPage({ purgeData: true, showNotice: true, requestUninstall: isDesktopCdp() })).catch(() => {});
           }
           return;
         }

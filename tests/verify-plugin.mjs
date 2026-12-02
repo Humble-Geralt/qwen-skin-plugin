@@ -720,7 +720,24 @@ async function checkCdpDesktopDaemon() {
       if (!/'--expect-pid=/.test(daemonSrc) || !/\['\/T', '\/PID', String\(pid\)\]/.test(daemonSrc)) {
         errors.push('watcher 重启千问必须带 --expect-pid 复核并按 PID 结束进程，不能按映像名杀掉全部千问');
       }
+      // Uninstall must leave nothing behind and nothing may rebuild ~/.qianwen-skins afterwards
+      for (const needle of ['pluginFilesGoneFor(6000)', 'qw-skin-uninstall-request-v1', 'stopOtherPluginProcesses()', 'wipeSkinHome()', 'removeAutostartEntries()']) {
+        if (!daemonSrc.includes(needle)) errors.push(`cdp-daemon.mjs 缺少彻底卸载 / 防重建能力: ${needle}`);
+      }
+      for (const fn of ['function watchLog', 'function spawnDaemonChild', 'function writeDaemonState']) {
+        if (!/if \(pluginFilesGone\(\)\) return/.test(daemonSrc.slice(daemonSrc.indexOf(fn)).slice(0, 200))) {
+          errors.push(`${fn} 必须在插件文件被删除后停止写盘，否则会重建 ~/.qianwen-skins`);
+        }
+      }
+      if (!daemonSrc.includes(`'[ -f "$1" ] || exit 0; exec "$0" "$@"'`)) {
+        errors.push('macOS LaunchAgent 必须在 cdp-daemon.mjs 不存在时以 0 退出，否则 KeepAlive 会无限重启');
+      }
+      const contentSrc = fs.readFileSync(path.join(ROOT, 'extension', 'src', 'content.js'), 'utf8');
+      if (!/options\.requestUninstall && root\.__QWEN_SKIN_CDP_MODE__/.test(contentSrc)) {
+        errors.push('设置中心「彻底卸载」只能在桌面端 CDP 模式下请求守护删除文件');
+      }
       if (errors.length === 0) {
+        details.push('卸载：设置中心一键删除全部文件与自启、所有插件进程按命令行清理、文件被删后守护自行退出且不重建目录');
         details.push('Windows：子进程全部隐藏控制台、QianwenApp 目录与注册表兜底、主进程按最早启动选取、按 PID 复核后重启');
         details.push('主千问页零常驻页面级 CDP WS + 浏览器级 Target.setDiscoverTargets 刷新自愈策略校验通过');
         details.push('持久换肤 watcher：自启注册/卸载对称、purge 先注销自启、开关只读隐藏同源页、零写入千问本体');
