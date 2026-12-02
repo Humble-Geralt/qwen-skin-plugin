@@ -17,9 +17,11 @@
     "style": "veil",
     "bridge": "curtain",
     "titleAlign": "right",
-    "kicker": "LADY QWEN · 千问大小姐",
-    "title": "千问大小姐 · 驾到",
-    "line": "「千问帮我？——当然。风起了，我们开工吧。」",
+    "kicker": "VELVET VEIL · 帘影流光",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「帘幕已启，风起了——今天也由大小姐为你掌局。」",
+    "lineEn": "The veil parts. Ready whenever you are.",
     "focus": {
       "x": 0.37,
       "y": 0.44
@@ -29,8 +31,8 @@
       "y": 0.74
     },
     "wallpaperFocus": {
-      "x": 0.68,
-      "y": 0.22
+      "x": 0.74,
+      "y": 0.27
     },
     "crops": [
       {

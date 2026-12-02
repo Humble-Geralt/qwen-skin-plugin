@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "neon",
-    "kicker": "QWEN.OS // NEURAL LINK V5.3",
-    "title": "赛博霓虹 · 链路激活",
-    "line": "「> 链路已锁定。大小姐驾到，今天也帮你搞定一切_」",
+    "kicker": "QWEN.OS // NEON CYBER · 赛博霓虹",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN // ONLINE",
+    "line": "「> 神经链路已锁定，今天也帮你搞定一切_」",
+    "lineEn": "> NEURAL LINK LOCKED. ALL SYSTEMS AT YOUR COMMAND_",
     "focus": {
       "x": 0.652,
       "y": 0.29

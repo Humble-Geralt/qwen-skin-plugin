@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "milktea",
-    "kicker": "LADY QWEN · CLOUD MILK-TEA SALON",
-    "title": "云间茶会 · 灵感满杯",
-    "line": "「千问帮我——先来一杯奶茶，再一起开工 🧋」",
+    "kicker": "CLOUD MILK-TEA · 云间茶会",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「先来一杯灵感奶茶，再一起轻松开工 🧋」",
+    "lineEn": "First a cup of milk tea, then we conquer the day.",
     "focus": {
       "x": 0.672,
       "y": 0.292

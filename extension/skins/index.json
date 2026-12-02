@@ -21,9 +21,11 @@
         "style": "veil",
         "bridge": "curtain",
         "titleAlign": "right",
-        "kicker": "LADY QWEN · 千问大小姐",
-        "title": "千问大小姐 · 驾到",
-        "line": "「千问帮我？——当然。风起了，我们开工吧。」",
+        "kicker": "VELVET VEIL · 帘影流光",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「帘幕已启，风起了——今天也由大小姐为你掌局。」",
+        "lineEn": "The veil parts. Ready whenever you are.",
         "focus": {
           "x": 0.37,
           "y": 0.44
@@ -33,8 +35,8 @@
           "y": 0.74
         },
         "wallpaperFocus": {
-          "x": 0.68,
-          "y": 0.22
+          "x": 0.74,
+          "y": 0.27
         },
         "crops": [
           {
@@ -147,9 +149,11 @@
       },
       "intro": {
         "style": "porcelain-starlight",
-        "kicker": "LADY QWEN · PORCELAIN STARLIGHT",
-        "title": "青花星穹 · 执扇启卷",
-        "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」",
+        "kicker": "PORCELAIN STARLIGHT · 青花星穹",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「青花星穹已点亮，今天想一起完成什么大作呢？」",
+        "lineEn": "Starlight & porcelain ready — let's craft something brilliant.",
         "focus": {
           "x": 0.686,
           "y": 0.272
@@ -247,9 +251,11 @@
       },
       "intro": {
         "style": "milktea",
-        "kicker": "LADY QWEN · CLOUD MILK-TEA SALON",
-        "title": "云间茶会 · 灵感满杯",
-        "line": "「千问帮我——先来一杯奶茶，再一起开工 🧋」",
+        "kicker": "CLOUD MILK-TEA · 云间茶会",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「先来一杯灵感奶茶，再一起轻松开工 🧋」",
+        "lineEn": "First a cup of milk tea, then we conquer the day.",
         "focus": {
           "x": 0.672,
           "y": 0.292
@@ -347,9 +353,11 @@
       },
       "intro": {
         "style": "neon",
-        "kicker": "QWEN.OS // NEURAL LINK V5.3",
-        "title": "赛博霓虹 · 链路激活",
-        "line": "「> 链路已锁定。大小姐驾到，今天也帮你搞定一切_」",
+        "kicker": "QWEN.OS // NEON CYBER · 赛博霓虹",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN // ONLINE",
+        "line": "「> 神经链路已锁定，今天也帮你搞定一切_」",
+        "lineEn": "> NEURAL LINK LOCKED. ALL SYSTEMS AT YOUR COMMAND_",
         "focus": {
           "x": 0.652,
           "y": 0.29
@@ -447,9 +455,11 @@
       },
       "intro": {
         "style": "sakura",
-        "kicker": "LADY QWEN · SAKURA TWILIGHT",
-        "title": "落樱书阁 · 暮霞初起",
-        "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」",
+        "kicker": "SAKURA TWILIGHT · 落樱书阁",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「暮色温柔，落樱满肩——今晚也要一起闪闪发光。」",
+        "lineEn": "Petals in the twilight — let's make tonight shine.",
         "focus": {
           "x": 0.706,
           "y": 0.282
@@ -547,9 +557,11 @@
       },
       "intro": {
         "style": "ink",
-        "kicker": "LADY QWEN · INK & JADE",
-        "title": "墨韵宣纸 · 素卷舒展",
-        "line": "「青墨微染，素卷舒展，敬请落笔。」",
+        "kicker": "INK & JADE · 墨韵宣纸",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「青墨微染，素卷舒展，大小姐执笔候君。」",
+        "lineEn": "Ink settled, scroll unfurled — ready to write.",
         "focus": {
           "x": 0.736,
           "y": 0.282
@@ -647,9 +659,11 @@
       },
       "intro": {
         "style": "amber",
-        "kicker": "LADY QWEN · AMBER ATELIER",
-        "title": "暖金夜读 · 执灯相伴",
-        "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」",
+        "kicker": "AMBER ATELIER · 暖金夜读",
+        "title": "千问大小姐驾到",
+        "subtitle": "LADY QWEN HAS ARRIVED",
+        "line": "「深夜书房的灯已点亮，继续未完的灵感吧。」",
+        "lineEn": "The study lamp is lit — let's chase the midnight spark.",
         "focus": {
           "x": 0.712,
           "y": 0.3

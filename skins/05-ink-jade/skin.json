@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "ink",
-    "kicker": "LADY QWEN · INK & JADE",
-    "title": "墨韵宣纸 · 素卷舒展",
-    "line": "「青墨微染，素卷舒展，敬请落笔。」",
+    "kicker": "INK & JADE · 墨韵宣纸",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「青墨微染，素卷舒展，大小姐执笔候君。」",
+    "lineEn": "Ink settled, scroll unfurled — ready to write.",
     "focus": {
       "x": 0.736,
       "y": 0.282

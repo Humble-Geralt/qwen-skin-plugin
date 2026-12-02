@@ -442,16 +442,20 @@
   .qi-kicker{display:flex;align-items:center;gap:14px;white-space:nowrap;font:600 11px/1 var(--qi-mono);letter-spacing:.38em;
     text-transform:uppercase;opacity:0;transform:translateX(-12px);transition:opacity .7s ease,transform 1s var(--qi-ease)}
   .qi-kicker i{display:block;width:0;height:1px;background:currentColor;opacity:.8;transition:width 1.1s var(--qi-ease) .1s}
-  .qi-title{margin:20px 0 12px;font:800 clamp(46px,5.8vw,104px)/1.04 var(--qi-serif);letter-spacing:.08em;white-space:nowrap}
+  .qi-title{margin:18px 0 10px;font:800 clamp(36px,4.6vw,84px)/1.08 var(--qi-serif);letter-spacing:.06em;white-space:nowrap}
   .qi-ch{display:inline-block;opacity:0;will-change:transform,opacity,filter}
-  .qi-sub{font:600 clamp(13px,1.15vw,18px)/1.4 var(--qi-serif);letter-spacing:.62em;opacity:0;transform:translateY(8px);
+  .qi-sub{font:600 clamp(12px,1.05vw,17px)/1.45 var(--qi-mono);letter-spacing:.28em;text-transform:uppercase;opacity:0;transform:translateY(8px);
     transition:opacity .8s ease .5s,transform 1s var(--qi-ease) .5s}
-  .qi-line{margin:24px 0 0;font-size:clamp(13px,1.08vw,16px);line-height:1.8;letter-spacing:.08em;opacity:0;transform:translateY(10px);
+  .qi-line{margin:22px 0 0;font-size:clamp(13px,1.05vw,16px);line-height:1.75;letter-spacing:.08em;opacity:0;transform:translateY(10px);
     transition:opacity .9s ease .82s,transform 1.1s var(--qi-ease) .82s}
+  .qi-line-en{margin:6px 0 0;font:500 clamp(11px,.88vw,13.5px)/1.6 var(--qi-ui);letter-spacing:.06em;opacity:0;transform:translateY(8px);
+    transition:opacity .95s ease .96s,transform 1.15s var(--qi-ease) .96s}
+  .qi-line-en:empty{display:none}
   .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-kicker{opacity:.86;transform:none}
   .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-kicker i{width:42px}
   .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-sub{opacity:.9;transform:none}
-  .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-line{opacity:.82;transform:none}
+  .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-line{opacity:.86;transform:none}
+  .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-line-en{opacity:.64;transform:none}
   .qi-root:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-rise 1s var(--qi-ease) both;animation-delay:calc(var(--i) * 70ms)}
   .qi-root:is([data-beat="handoff"],[data-beat="bridge"]) .qi-type{opacity:0;transform:translateY(-52%) translateY(-14px);filter:blur(8px)}
   .qi-root.is-right .qi-type{left:auto;right:6.6vw;text-align:right}
@@ -478,7 +482,8 @@
     animation-delay:calc(var(--i) * 80ms),calc(var(--i) * 80ms + 300ms)}
   @keyframes qi-gild{from{background-position:120% 0}to{background-position:-30% 0}}
   .qi-root[data-style="porcelain"] .qi-sub{color:#cfd9ff}
-  .qi-root[data-style="porcelain"] .qi-line{color:rgba(232,238,255,.82)}
+  .qi-root[data-style="porcelain"] .qi-line{color:rgba(232,238,255,.86)}
+  .qi-root[data-style="porcelain"] .qi-line-en{color:rgba(207,217,255,.78)}
 
   /* 02 云间茶会 · 珍珠弹跳 */
   .qi-root[data-style="milktea"] .qi-type{color:#3e3470}
@@ -490,6 +495,7 @@
     70%{transform:translateY(-.12em) scale(.97,1.04)}100%{opacity:1;transform:none}}
   .qi-root[data-style="milktea"] .qi-sub{color:#7d6fc9}
   .qi-root[data-style="milktea"] .qi-line{color:#5c537f}
+  .qi-root[data-style="milktea"] .qi-line-en{color:#6f6599}
   .qi-root[data-style="milktea"] .qi-skip,.qi-root[data-style="ink"] .qi-skip{color:#3b3f55;background:rgba(255,255,255,.6);border-color:rgba(40,40,80,.14)}
   .qi-root[data-style="milktea"] .qi-skip kbd,.qi-root[data-style="ink"] .qi-skip kbd{background:rgba(40,40,80,.08)}
 
@@ -500,26 +506,29 @@
   .qi-root[data-style="neon"]:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-flick .5s steps(2,end) both;animation-delay:calc(var(--i) * 60ms)}
   @keyframes qi-flick{0%{opacity:0}30%{opacity:1}45%{opacity:.25}60%{opacity:1}100%{opacity:1}}
   .qi-root[data-style="neon"] .qi-ch.is-scramble{color:#53fff0}
-  .qi-root[data-style="neon"] .qi-sub{color:#b48bff;font-family:var(--qi-mono);letter-spacing:.4em}
-  .qi-root[data-style="neon"] .qi-line{color:rgba(200,255,250,.78);font-family:var(--qi-mono)}
+  .qi-root[data-style="neon"] .qi-sub{color:#b48bff;font-family:var(--qi-mono);letter-spacing:.32em}
+  .qi-root[data-style="neon"] .qi-line{color:rgba(200,255,250,.84);font-family:var(--qi-mono)}
+  .qi-root[data-style="neon"] .qi-line-en{color:rgba(83,255,240,.72);font-family:var(--qi-mono);letter-spacing:.08em}
 
   /* 04 落樱暮色 · 随风落定 */
   .qi-root[data-style="sakura"] .qi-kicker{color:#ffc2d4}
   .qi-root[data-style="sakura"] .qi-title{color:#fff2f6;text-shadow:0 0 28px rgba(255,150,190,.4)}
-  .qi-root[data-style="sakura"]:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-drift 1.15s var(--qi-ease) both;animation-delay:calc((3 - var(--i)) * 90ms + 40ms)}
+  .qi-root[data-style="sakura"]:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-drift 1.15s var(--qi-ease) both;animation-delay:calc((var(--n, 6) - var(--i)) * 75ms + 40ms)}
   @keyframes qi-drift{from{opacity:0;transform:translate(1.4em,-.5em) rotate(14deg);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
   .qi-root[data-style="sakura"] .qi-sub{color:#ffd9c9}
-  .qi-root[data-style="sakura"] .qi-line{color:rgba(255,232,238,.82)}
+  .qi-root[data-style="sakura"] .qi-line{color:rgba(255,232,238,.86)}
+  .qi-root[data-style="sakura"] .qi-line-en{color:rgba(255,217,201,.78)}
 
   /* 05 墨韵宣纸 · 竖排 + 朱砂印 */
-  .qi-root[data-style="ink"] .qi-type{top:13vh;left:8.5vw;transform:none;writing-mode:vertical-rl;color:#1b1f2a;display:flex;gap:18px;align-items:flex-start;max-height:76vh}
+  .qi-root[data-style="ink"] .qi-type{top:12vh;left:7.5vw;transform:none;writing-mode:vertical-rl;color:#1b1f2a;display:flex;flex-direction:column;gap:20px;align-items:flex-start;max-height:78vh}
   .qi-root[data-style="ink"][data-beat="handoff"] .qi-type{transform:translateY(-12px)}
-  .qi-root[data-style="ink"] .qi-kicker{color:#8a8f99;letter-spacing:.3em;transform:translateY(-12px)}
-  .qi-root[data-style="ink"] .qi-title{margin:0;font-family:var(--qi-kai);font-weight:700;letter-spacing:.16em;color:#151a26}
-  .qi-root[data-style="ink"]:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-brush 1.2s ease both;animation-delay:calc(var(--i) * 140ms)}
+  .qi-root[data-style="ink"] .qi-kicker{color:#8a8f99;letter-spacing:.26em;transform:translateY(-12px)}
+  .qi-root[data-style="ink"] .qi-title{margin:0;font-family:var(--qi-kai);font-size:clamp(34px,4.8vh,68px);font-weight:700;letter-spacing:.14em;color:#151a26}
+  .qi-root[data-style="ink"]:is([data-beat="title"],[data-beat="handoff"],[data-beat="bridge"]) .qi-ch{animation:qi-brush 1.2s ease both;animation-delay:calc(var(--i) * 115ms)}
   @keyframes qi-brush{0%{opacity:0;filter:blur(9px);transform:scale(1.12)}45%{opacity:.75;filter:blur(2px)}100%{opacity:1;filter:none;transform:none}}
-  .qi-root[data-style="ink"] .qi-sub{color:#3a4258;font-family:var(--qi-kai);letter-spacing:.42em;transform:translateY(-8px)}
-  .qi-root[data-style="ink"] .qi-line{margin:0;color:#4a5268;font-family:var(--qi-kai);transform:translateY(-8px)}
+  .qi-root[data-style="ink"] .qi-sub{color:#3a4258;font-family:var(--qi-mono);font-size:clamp(11px,1.4vh,14px);letter-spacing:.26em;white-space:nowrap;transform:translateY(-8px)}
+  .qi-root[data-style="ink"] .qi-line{margin:0;color:#4a5268;font-family:var(--qi-kai);white-space:nowrap;transform:translateY(-8px)}
+  .qi-root[data-style="ink"] .qi-line-en{margin:0;color:#5c657c;font-family:var(--qi-mono);font-size:clamp(10px,1.25vh,13px);letter-spacing:.12em;white-space:nowrap;transform:translateY(-8px)}
   .qi-root[data-style="ink"] .qi-seal{display:flex;writing-mode:vertical-rl;align-items:center;justify-content:center;width:54px;height:54px;border-radius:7px;
     background:#c23b26;color:#fbf3e6;font:700 20px/1 var(--qi-kai);letter-spacing:.06em;box-shadow:inset 0 0 0 3px #c23b26,inset 0 0 0 4.5px #fbf3e6;
     opacity:0;transform:scale(1.9) rotate(-8deg);margin-top:6px}
@@ -533,7 +542,8 @@
   @keyframes qi-glow{0%{opacity:0;transform:translateY(.25em);text-shadow:0 0 60px rgba(255,170,80,1),0 0 20px rgba(255,210,140,1)}
     100%{opacity:1;transform:none;text-shadow:0 0 26px rgba(255,170,80,.42)}}
   .qi-root[data-style="amber"] .qi-sub{color:#ffd9a6}
-  .qi-root[data-style="amber"] .qi-line{color:rgba(255,228,196,.8)}
+  .qi-root[data-style="amber"] .qi-line{color:rgba(255,228,196,.86)}
+  .qi-root[data-style="amber"] .qi-line-en{color:rgba(255,217,166,.76)}
 
   /* 07 帘影流光 · 光缝擦亮 */
   .qi-root[data-style="veil"] .qi-kicker{color:#f3c77a}
@@ -542,7 +552,8 @@
   @keyframes qi-slit{0%{opacity:0;clip-path:inset(0 100% 0 0);letter-spacing:.5em;text-shadow:0 0 40px rgba(255,200,120,1)}
     35%{opacity:1}100%{opacity:1;clip-path:inset(0 0 0 0);text-shadow:0 0 30px rgba(255,190,110,.35)}}
   .qi-root[data-style="veil"] .qi-sub{color:#d9c8ff}
-  .qi-root[data-style="veil"] .qi-line{color:rgba(240,230,255,.82)}
+  .qi-root[data-style="veil"] .qi-line{color:rgba(240,230,255,.86)}
+  .qi-root[data-style="veil"] .qi-line-en{color:rgba(243,199,122,.78)}
 
   /* breeze · 随风吹入（浅色水彩壁纸可选的开场手法） */
   .qi-root[data-style="breeze"] .qi-type{color:#262b5a}
@@ -552,6 +563,7 @@
   @keyframes qi-gust{from{opacity:0;transform:translateX(-.9em) skewX(-14deg);filter:blur(7px)}to{opacity:1;transform:none;filter:none}}
   .qi-root[data-style="breeze"] .qi-sub{color:#6470c8}
   .qi-root[data-style="breeze"] .qi-line{color:#4d5380}
+  .qi-root[data-style="breeze"] .qi-line-en{color:#666d9c}
   .qi-root[data-style="breeze"] .qi-skip{color:#3b3f55;background:rgba(255,255,255,.6);border-color:rgba(40,40,80,.14)}
   .qi-root[data-style="breeze"] .qi-skip kbd{background:rgba(40,40,80,.08)}
 
@@ -595,6 +607,7 @@
         <h2 class="qi-title"></h2>
         <div class="qi-sub"></div>
         <p class="qi-line"></p>
+        <p class="qi-line-en"></p>
         <div class="qi-seal" aria-hidden="true">千问</div>
       </div>
       <div class="qi-bar" aria-hidden="true"></div>
@@ -602,7 +615,9 @@
     root.querySelector('.qi-kicker span').textContent = cfg.kicker || 'LADY QWEN';
     const titleEl = root.querySelector('.qi-title');
     const chars = [];
-    [...main].forEach((ch, i) => {
+    const mainChars = [...main];
+    titleEl.style.setProperty('--n', Math.max(0, mainChars.length - 1));
+    mainChars.forEach((ch, i) => {
       const s = document.createElement('span');
       s.className = 'qi-ch';
       s.textContent = ch === ' ' ? '\u00a0' : ch;
@@ -613,6 +628,7 @@
     });
     root.querySelector('.qi-sub').textContent = sub || '';
     root.querySelector('.qi-line').textContent = cfg.line || '';
+    root.querySelector('.qi-line-en').textContent = cfg.lineEn || '';
     container.appendChild(root);
     return { root, chars, canvas: root.querySelector('.qi-canvas'), bar: root.querySelector('.qi-bar') };
   }

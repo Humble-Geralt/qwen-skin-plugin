@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "sakura",
-    "kicker": "LADY QWEN · SAKURA TWILIGHT",
-    "title": "落樱书阁 · 暮霞初起",
-    "line": "「暮色温柔，花瓣落肩——今晚也要一起闪闪发光。」",
+    "kicker": "SAKURA TWILIGHT · 落樱书阁",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「暮色温柔，落樱满肩——今晚也要一起闪闪发光。」",
+    "lineEn": "Petals in the twilight — let's make tonight shine.",
     "focus": {
       "x": 0.706,
       "y": 0.282

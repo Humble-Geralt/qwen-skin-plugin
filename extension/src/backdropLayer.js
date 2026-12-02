@@ -1542,9 +1542,10 @@
           // 蓄力抽空四连闪的特写位置（表演画面归一化坐标 + 放大倍数），缺省由引擎围绕瞳孔自动取
           crops: Array.isArray(intro.crops) ? intro.crops : null,
           kicker: intro.kicker || 'LADY QWEN',
-          title: intro.title || skin.name || '千问大小姐',
+          title: intro.title || skin.name || '千问大小姐驾到',
           subtitle: intro.subtitle || '',
           line: intro.line || '',
+          lineEn: intro.lineEn || '',
           ground,
           accent: (skin.tokens && skin.tokens['--ty-theme-primary']) || '#e5b969',
           // DIY skins: the curtain bridge is dyed in their own colour (intro.curtainColor, else the accent);

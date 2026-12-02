@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "porcelain-starlight",
-    "kicker": "LADY QWEN · PORCELAIN STARLIGHT",
-    "title": "青花星穹 · 执扇启卷",
-    "line": "「千问大小姐已就位，今天想一起完成什么大作呢？」",
+    "kicker": "PORCELAIN STARLIGHT · 青花星穹",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「青花星穹已点亮，今天想一起完成什么大作呢？」",
+    "lineEn": "Starlight & porcelain ready — let's craft something brilliant.",
     "focus": {
       "x": 0.686,
       "y": 0.272

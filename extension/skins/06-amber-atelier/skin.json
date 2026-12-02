@@ -15,9 +15,11 @@
   },
   "intro": {
     "style": "amber",
-    "kicker": "LADY QWEN · AMBER ATELIER",
-    "title": "暖金夜读 · 执灯相伴",
-    "line": "「深夜书房的灯已为你点亮，继续未完的灵感吧。」",
+    "kicker": "AMBER ATELIER · 暖金夜读",
+    "title": "千问大小姐驾到",
+    "subtitle": "LADY QWEN HAS ARRIVED",
+    "line": "「深夜书房的灯已点亮，继续未完的灵感吧。」",
+    "lineEn": "The study lamp is lit — let's chase the midnight spark.",
     "focus": {
       "x": 0.712,
       "y": 0.3
