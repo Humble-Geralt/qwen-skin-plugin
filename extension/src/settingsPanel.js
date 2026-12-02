@@ -1990,7 +1990,7 @@
               <section class="qw-tab-pane is-active" data-pane="skins" aria-label="皮肤方案">
                 <div class="qw-sec">
                   <div class="qw-sec-head">
-                    <span class="qw-sec-title">官方内置皮肤方案（7 套全开）</span>
+                    <span class="qw-sec-title">内置皮肤方案（7 套全开）</span>
                     <span class="qw-sec-sub">点击卡片即刻切换，无需刷新页面</span>
                   </div>
                   <div class="qw-skin-grid" data-role="skin-grid"></div>
@@ -2221,7 +2221,7 @@
                         </div>
                         <div class="qw-seg" data-control="mascotMode" role="radiogroup" aria-label="挂件形态">
                           <button type="button" data-value="none">隐藏</button>
-                          <button type="button" data-value="chibi">官方 Q 版</button>
+                          <button type="button" data-value="chibi">Q 版</button>
                           <button type="button" data-value="fullbody">正比立绘</button>
                         </div>
                       </div>
