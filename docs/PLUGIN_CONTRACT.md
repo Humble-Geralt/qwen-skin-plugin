@@ -117,18 +117,22 @@
 
 | 字段 | 说明 |
 |---|---|
-| `style` | 开场签名手法：`porcelain`（星座勾线 · 青花釉）/ `milktea`（拉花 · 奶茶旋涡 · 珍珠）/ `neon`（全息扫描 · 切片故障 · 准星）/ `sakura`（落樱风显色）/ `ink`（飞白 · 墨晕 · 朱印）/ `amber`（灯芯点燃 · 暖光圈）；也接受完整皮肤 ID 别名 |
-| `kicker` / `title` / `line` | 落款文案；`title` 中 `·` 之后的部分作为副标题 |
-| `focus` | 可选，壁纸原图中大小姐**眼睛**的位置（0~1 归一化），勾线从这里出发、镜头从这里拉远 |
+| `style` | 开场签名手法（线稿与标题颜色由 style 固定）：`veil`（淡紫 + 暖金，暗场光缝 + 蓄力四连闪，默认主题）/ `breeze`（靛蓝，风吹水彩）/ `porcelain`（星座勾线 · 青花釉）/ `milktea`（拉花 · 奶茶旋涡 · 珍珠）/ `neon`（全息扫描 · 切片故障 · 准星）/ `sakura`（落樱风显色）/ `ink`（飞白 · 墨晕 · 朱印）/ `amber`（灯芯点燃 · 暖光圈）；也接受完整皮肤 ID 别名 |
+| `kicker` / `title` / `line` / `subtitle` | 落款文案；`title` 中 `·` 之后的部分作为副标题（`subtitle` 可单独覆盖） |
+| `focus` | 可选，表演画面原图中大小姐**眼睛**的位置（0~1 归一化），勾线从这里出发、镜头从这里拉远 |
 | `anchor` | 可选，显影爆发点（折扇 / 奶茶杯 / 台灯，0~1 归一化） |
+| `bridge` | 有 `assets.introImage` 时生效：`curtain`（默认，帘幕扫过转场到壁纸）/ `none` |
+| `titleAlign` | `right` 时标题放右侧 |
+| `wallpaperFocus` | 有 `introImage` 时，壁纸原图中眼睛的位置（此时 `focus` / `anchor` / `crops` 都按开场画面取坐标） |
+| `crops` | 正好 4 个 `{x,y,z}`（z 为 1.4~4 倍），`veil` 蓄力四连闪的特写位置，由远到近 |
 
-开场直接演出 `assets.wallpaper`，并按壁纸层相同的 `inset: -4%`、`object-position: wpPosX% 38%`、`wpOpacity` 取景，因此最后一帧与壁纸逐像素对齐；`introPortrait` 仅在皮肤没有壁纸时作为旧版兜底。
+没有 `assets.introImage` 时，开场直接演出 `assets.wallpaper`，并按壁纸层相同的 `inset: -4%`、`object-position: wpPosX% 38%`、`wpOpacity` 取景，因此最后一帧与壁纸逐像素对齐；有 `introImage` 时先在开场画面上演出，再按 `bridge` 转场到壁纸。`introPortrait` 仅在皮肤没有壁纸时作为旧版兜底。
 
 构建后，`extension/skins/index.json` 的结构为：
 ```json
 {
   "version": 1,
-  "defaultSkinId": "porcelain-starlight",
+  "defaultSkinId": "velvet-veil",
   "skins": [
     { ...full skin manifest with asset paths prefixed by "skins/01-porcelain-starlight/"... }
   ]

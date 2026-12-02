@@ -994,8 +994,55 @@ async function checkSkinPackEngine() {
       errors.push('未能正确解析带 Markdown 围栏的粘贴 JSON');
     }
 
+    // 5. AI reply with prose around the ```json block still imports
+    const proseReply = '好的，这是你的皮肤：\n\n' + fenced + '\n\n拖进设置中心即可。';
+    const proseInspected = await pack.inspectSkinPack(proseReply, 'pasted.txt').catch(e => ({ error: e.message }));
+    if (!proseInspected.manifest || proseInspected.manifest.id !== 'test-diy-aurora') {
+      errors.push(`AI 回复夹带说明文字时粘贴 JSON 失败: ${proseInspected.error || ''}`);
+    }
+
+    // 6. The templates in BOTH prompts must import as-is (as pasted JSON and as a wallpaper-only zip), and a pack that
+    //    references an image the AI failed to generate must import with a warning instead of being rejected
+    for (const [loc, prompt] of [['zh', zhPrompt], ['en', enPrompt]]) {
+      const tpl = (prompt.match(/```json\n([\s\S]*?)\n```/) || [])[1];
+      if (!tpl) { errors.push(`${loc} 提示词缺少 skin.json 模板`); continue; }
+      try {
+        const asJson = await pack.inspectSkinPack(tpl, 'skin.json');
+        const w = (asJson.contrast && asJson.contrast.warnings) || [];
+        if (w.length) errors.push(`${loc} 提示词模板导入有警告: ${w.join(' / ')}`);
+        const tplZip = await pack.buildZipArchive([
+          { name: 'skin.json', bytes: enc.encode(tpl), compress: true },
+          { name: 'assets/wallpaper.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1]), compress: false }
+        ]);
+        const asZip = await pack.inspectSkinPack(new Uint8Array(await tplZip.arrayBuffer()), 'tpl.qwskin.zip');
+        if (!asZip.bundledAssets.some(a => a.slots.includes('wallpaper'))) errors.push(`${loc} 提示词模板打包后壁纸未识别`);
+      } catch (e) {
+        errors.push(`${loc} 提示词模板无法导入: ${e.message}`);
+      }
+    }
+    const missManifest = { ...sampleManifest, assets: { wallpaper: 'assets/wallpaper.png', mascotChibi: 'assets/mascot-chibi.png' }, defaults: { mascotMode: 'chibi' } };
+    const missZip = await pack.buildZipArchive([
+      { name: 'skin.json', bytes: enc.encode(JSON.stringify(missManifest)), compress: true },
+      { name: 'assets/wallpaper.png', bytes: minimalPng, compress: false }
+    ]);
+    try {
+      const miss = await pack.inspectSkinPack(new Uint8Array(await missZip.arrayBuffer()), 'miss.qwskin.zip');
+      if (!(miss.contrast.warnings || []).some(w => w.includes('mascot-chibi'))) errors.push('缺失图片未给出跳过警告');
+      if (miss.manifest.defaults.mascotMode !== 'none') errors.push('挂件图缺失时 mascotMode 未回退为 none');
+    } catch (e) {
+      errors.push(`引用了缺失图片的皮肤包被整包拒收: ${e.message}`);
+    }
+    // A light skin must never play a dark-stage intro (white title on a light picture is unreadable) — and vice versa
+    const lightTokens = { ...sampleManifest.tokens, '--ty-theme-primary': '#2f6f62', '--ty-background-base': '#f7f4ee', '--ty-background-pc-sidebar': '#efe9df', '--ty-background-card': '#ffffff', '--ty-text-primary': '#1d2330', '--ty-text-secondary': '#4a5566', '--ty-text-caption': '#6b7686' };
+    for (const [ground, style, want] of [['light', 'sakura', 'milktea'], ['light', 'breeze', 'breeze'], ['dark', 'milktea', 'porcelain'], ['dark', 'veil', 'veil']]) {
+      const m = { ...sampleManifest, baseGround: ground, tokens: ground === 'light' ? lightTokens : sampleManifest.tokens, assets: {}, intro: { style, title: '测试' } };
+      const r = await pack.inspectSkinPack(JSON.stringify(m), 'g.json');
+      if (r.manifest.intro.style !== want) errors.push(`${ground} 皮肤的开场风格 ${style} 应为 ${want}，实际 ${r.manifest.intro.style}`);
+    }
+
     if (errors.length === 0) {
       details.push('ZIP 打包/套壳解包/__MACOSX 过滤、真实图片魔数、CSS 注入拦截、围栏 JSON 粘贴与 AI 提示词全部通过');
+      details.push('中英提示词模板可原样导入、AI 回复夹带说明文字可粘贴、缺失图片跳过并警告');
     }
   } catch (err) {
     errors.push(`皮肤包引擎自测异常: ${err.message}`);

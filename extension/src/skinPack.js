@@ -38,6 +38,7 @@
     'velvet-veil',
     'breeze'
   ]);
+  const LIGHT_INTRO_STYLES = new Set(['milktea', 'cloud-milktea', 'ink', 'ink-jade', 'breeze']);
   const VALID_PARTICLE_TYPES = new Set(['stardust', 'pearls', 'cyber', 'sakura', 'inkgold', 'embers']);
 
   /* ---------------- CRC32 ---------------- */
@@ -579,7 +580,7 @@
     return { ...derived, ...clean };
   }
 
-  function normalizeManifest(rawManifest, hasWallpaperAsset) {
+  function normalizeManifest(rawManifest, hasWallpaperAsset, introNotes = []) {
     if (!rawManifest || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
       throw new Error('皮肤清单顶层必须是 JSON 对象');
     }
@@ -653,11 +654,18 @@
     let intro = null;
     if (rawManifest.intro && typeof rawManifest.intro === 'object') {
       const styleRaw = String(rawManifest.intro.style || '').trim();
-      const style = VALID_INTRO_STYLES.has(styleRaw)
+      let style = VALID_INTRO_STYLES.has(styleRaw)
         ? styleRaw
         : baseGround === 'light'
           ? 'milktea'
           : 'porcelain';
+      // Each intro style has a fixed stage: a dark-stage style (white title) on a light skin — or the reverse — leaves
+      // the title unreadable, so switch to the matching group's default and tell the user
+      if ((baseGround === 'light') !== LIGHT_INTRO_STYLES.has(style)) {
+        const fixed = baseGround === 'light' ? 'milktea' : 'porcelain';
+        introNotes.push(`开场风格「${style}」是${baseGround === 'light' ? '暗场白字' : '浅底深字'}，与${baseGround === 'light' ? '浅' : '暗'}色皮不匹配，已改为「${fixed}」`);
+        style = fixed;
+      }
       const normPoint = pt => {
         if (!pt || typeof pt !== 'object') return null;
         const x = Number(pt.x), y = Number(pt.y);
@@ -770,10 +778,15 @@
         throw new Error('JSON 文件体积超过 1 MB 上限');
       }
       rawManifestText = new TextDecoder('utf-8').decode(rawBytes).replace(/^\uFEFF/, '').trim();
-      // Gracefully unwrap Markdown ```json ... ``` fenced block if user pasted directly from an AI reply!
+      // Gracefully unwrap a Markdown ```json ... ``` block pasted straight from an AI reply — also when the reply has
+      // explanations before / after it: take the first fenced block that looks like a JSON object
       const fenceMatch = rawManifestText.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
       if (fenceMatch) {
         rawManifestText = fenceMatch[1].trim();
+      } else if (!/^[\[{]/.test(rawManifestText)) {
+        const fences = [...rawManifestText.matchAll(/```(?:json|JSON)?[ \t]*\r?\n([\s\S]*?)\r?\n?```/g)].map(m => m[1].trim());
+        const jsonBlock = fences.find(b => b.startsWith('{'));
+        if (jsonBlock) rawManifestText = jsonBlock;
       }
     }
 
@@ -792,6 +805,7 @@
 
     // Resolve bundled assets from ZIP
     const bundledAssets = [];
+    const missingAssets = [];
     const seenPathToEntry = new Map();
     const rawAssetsObj = parsed && parsed.assets && typeof parsed.assets === 'object' ? parsed.assets : {};
 
@@ -815,7 +829,10 @@
           }
         }
         if (!entryKey) {
-          throw new Error(`ZIP 包中缺少 skin.json 引用的素材文件：${normPath}`);
+          // AI authors often plan an image that their generator then fails to produce: skip that slot (warned below)
+          // instead of rejecting a pack whose palette, wallpaper and intro are otherwise fine
+          missingAssets.push(`${slot} → ${normPath}`);
+          continue;
         }
 
         const fileBytes = zipEntries.get(entryKey);
@@ -876,7 +893,8 @@
     }
 
     const hasWallpaper = bundledAssets.some(a => a.slots.includes('wallpaper'));
-    const manifest = normalizeManifest(parsed, hasWallpaper);
+    const introNotes = [];
+    const manifest = normalizeManifest(parsed, hasWallpaper, introNotes);
 
     // Compute WCAG contrast audit
     const tokenEngine = root.__QWEN_SKIN_TOKEN_ENGINE__;
@@ -885,6 +903,16 @@
       : { primary: 10, secondary: 6, button: 6 };
 
     const warnings = [];
+    warnings.push(...introNotes);
+    if (missingAssets.length) {
+      warnings.push(`已跳过包内不存在的图片：${missingAssets.join('，')}（其余内容正常导入）`);
+    }
+    // A mascot mode pointing at an image that isn't in the pack would render an empty frame
+    const hasSlot = slot => bundledAssets.some(x => x.slots.includes(slot));
+    if (manifest.defaults && ((manifest.defaults.mascotMode === 'chibi' && !hasSlot('mascotChibi')) ||
+        (manifest.defaults.mascotMode === 'fullbody' && !hasSlot('mascotFullbody')))) {
+      manifest.defaults.mascotMode = 'none';
+    }
     if (scores.primary < 7.0) {
       warnings.push(`主文字对比度 ${scores.primary}:1（建议 ≥ 7.0:1）`);
     }
@@ -1017,207 +1045,584 @@
 
   function buildExternalSkinAuthoringPrompt(locale = 'zh') {
     if (locale === 'en') {
-      return `# Qwen Skin Studio · Custom Skin Pack Authoring Spec (.qwskin.zip)
+      return `# Qwen Skin Studio · Custom Skin Pack Authoring Spec (.qwskin.zip · schemaVersion 1)
 
-Please create a portable, upgrade-safe **Qwen Desktop / Web Skin Pack** packaged as \`<slug>.qwskin.zip\` following the exact contract below. Do NOT write arbitrary DOM CSS or JavaScript, and do NOT use external image URLs — Qwen Skin Studio renders skins strictly through declarative \`--ty-*\` semantic tokens + verified local image assets so skins survive Qianwen upgrades cleanly.
+Please create and package a Qwen Desktop / Web skin pack that **imports as-is**, following the contract below exactly.
+Skins work only through declarative \`--ty-*\` semantic color tokens + local images + intro / particle parameters: **no CSS, no JavaScript, no external image URLs, no fields that are not listed here**. The importer checks ZIP structure, image magic bytes, unsafe keywords and WCAG contrast; breaking any hard rule rejects the whole pack.
 
-## 1. Archive Directory Layout
+---
+
+## 0. Deliverable (pick one)
+
+- **A. Full skin pack (recommended, with wallpaper and intro)**: one \`<slug>.qwskin.zip\` file. Save it as a real file and tell me its full path.
+- **B. Palette-only JSON (only if you cannot write files or generate images)**: output **exactly one** \`\`\`json code block with no text before or after it, and set \`assets\` to \`{}\`. Pasted JSON only applies colors, particles and copy — **never images** (image paths in JSON are ignored; external URLs are rejected).
+
+Report as described in section 6 when done.
+
+---
+
+## 1. Archive layout (copy the file names exactly)
+
 \`\`\`text
 <slug>.qwskin.zip
-├── skin.json                    # Required manifest (schemaVersion: 1)
-└── assets/                      # Optional local artwork (PNG / JPEG / WebP, <= 6 MB each)
-    ├── wallpaper.jpg            # Recommended 16:9 (1920x1080 or 1376x768), hero on right 65%~85%, calm left side for text
-    ├── intro-portrait.png       # Optional legacy cutout (only used when no wallpaper is shipped; the v2 intro performs on wallpaper.jpg itself)
-    ├── mascot-chibi.png         # Optional transparent RGBA chibi corner mascot (512~640px trimmed)
-    └── mascot-fullbody.png      # Optional transparent RGBA fullbody corner mascot (512x900 trimmed)
+├── skin.json              # required manifest (UTF-8, standard JSON: no comments, no trailing commas)
+└── assets/
+    ├── wallpaper.jpg      # required for option A: wide theme wallpaper; the intro's last frame lands on it
+    ├── intro.jpg          # optional: dedicated intro picture; the intro performs on it, then a curtain sweep reveals the wallpaper
+    ├── mascot-chibi.png   # optional: chibi corner mascot (must have real transparency)
+    └── mascot-fullbody.png# optional: full-body corner mascot (must have real transparency)
 \`\`\`
 
-## 2. \`skin.json\` Template (Core Tokens Only — Derived Layers Auto-Compiled!)
+Hard rules:
+- \`skin.json\` sits at the zip root (a single wrapper folder is also fine — the importer strips it).
+- Images live at the root or directly in \`assets/\` (no deeper folders); extensions \`.jpg\` / \`.jpeg\` / \`.png\` / \`.webp\` only, and **the bytes must really be that format** (magic-byte check; no SVG / GIF / AVIF / HEIC).
+- **\`assets\` in \`skin.json\` may only list files that are really in the zip.** If an image fails to generate, remove it from \`assets\` (the importer skips missing images with a warning, but that effect is lost).
+- Each image ≤ 6 MB, zip ≤ 18 MB, ≤ 30 MB uncompressed, ≤ 24 files; no encryption, no split archives, no ZIP64.
+
+---
+
+## 2. Images
+
+**General**: original characters and scenes only — no existing anime / game / film characters, brand logos, watermarks or real people; tasteful and wholesome, fully dressed, natural poses, nothing suggestive or revealing; no text in the picture.
+
+**Hands**: hands are what image models get wrong most. Arms must connect from the shoulder to the hand, exactly two hands with five fingers each; prefer relaxed poses that hold nothing (hands tucked into sleeves, folded in front, or out of frame). Zoom in after generating and redraw anything malformed.
+
+| File | Size / format | Composition |
+|---|---|---|
+| \`wallpaper.jpg\` | **16:9**, ideally 2560×1440 (at least 1920×1080), JPEG quality 85–90 (usually 0.3–1.5 MB) | Hero within **60%–85%** of the width, face and eyes in the upper half; keep the left ~45% clean, low-detail and low-contrast (dark for dark skins, light for light skins) to carry chat text. Never stretch: if your generator only outputs 3:2 / 1:1, **crop** to 16:9. |
+| \`intro.jpg\` (optional — **only when I explicitly ask for a dedicated intro picture**; wallpaper only by default) | **16:9**, 1920×1080, JPEG | **The same character, outfit and hairstyle as \`wallpaper.jpg\`** in a cinematic opening shot (peeking from behind a curtain, opening a door, glancing back…). It is shown full-bleed and center-cropped, so keep the face inside the central 70%; keep the title side clean (left by default, right with \`titleAlign:"right"\`). |
+| \`mascot-chibi.png\` (optional) | PNG/WebP **with a real alpha channel**, ~650×900, trimmed | Chibi full body. The UI masks with the image alpha, so **an opaque background shows as a solid box** — skip mascots if you cannot produce real transparency. |
+| \`mascot-fullbody.png\` (optional) | PNG/WebP with real transparency, ~460×900, trimmed | Full-body standing art, same rules. |
+
+> A single \`wallpaper.jpg\` is enough: the intro then performs on the wallpaper itself (line art → color reveal → eye glint), and its last frame aligns pixel-perfectly with the wallpaper as the UI fades in.
+
+---
+
+## 3. \`skin.json\` templates
+
+### 3.1 Wallpaper only (most common — just change the values)
+
 \`\`\`json
 {
   "schemaVersion": 1,
-  "id": "replace-with-unique-skin-slug",
-  "name": "My Custom Qwen Skin",
-  "subtitle": "Style Tag · Dark / Light",
+  "id": "midnight-orchid",
+  "name": "Midnight Orchid",
+  "subtitle": "Violet & gold night · dark",
   "badge": "DIY",
   "baseGround": "dark",
-  "description": "One-sentence description of the mood and palette.",
+  "description": "A deep-violet night courtyard lit by warm gold lamps; calm dark left side for text, the heroine on the right.",
   "assets": {
-    "wallpaper": "./assets/wallpaper.jpg",
-    "introPortrait": "./assets/intro-portrait.png",
-    "mascotChibi": "./assets/mascot-chibi.png"
+    "wallpaper": "assets/wallpaper.jpg"
   },
   "intro": {
-    "style": "porcelain",
-    "kicker": "QWEN SKIN · MY THEME",
-    "title": "My Custom Skin",
-    "line": "Welcome back! Ready to build something amazing?",
-    "focus": { "x": 0.68, "y": 0.29 },
-    "anchor": { "x": 0.55, "y": 0.45 }
+    "style": "veil",
+    "kicker": "LADY QWEN · MIDNIGHT ORCHID",
+    "title": "Orchid · Curtain Up",
+    "line": "\\"The lamps are lit — what shall we get done today?\\"",
+    "focus": { "x": 0.72, "y": 0.3 },
+    "anchor": { "x": 0.6, "y": 0.55 }
   },
   "defaults": {
-    "wpOpacity": 0.88,
+    "wpOpacity": 0.9,
     "wpBlur": 0,
-    "surfaceOpacity": 0.80,
-    "scrimOpacity": 0.70,
-    "wpPosX": 82,
+    "surfaceOpacity": 0.8,
+    "scrimOpacity": 0.65,
+    "wpPosX": 80,
     "radiusStyle": "soft",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true
   },
   "particleTheme": {
     "type": "stardust",
-    "colors": ["#e5b969", "#8eb4ff", "#ffffff"],
-    "count": 30
+    "colors": ["#efb862", "#c9b6ff", "#fff1d6"],
+    "count": 26
   },
   "tokens": {
-    "--ty-theme-primary": "#e5b969",
-    "--ty-text-link": "#7ba3ff",
-    "--ty-background-base": "#0e1224",
-    "--ty-background-pc-sidebar": "#090c1a",
-    "--ty-background-card": "#161e3d",
-    "--ty-background-user-query": "#222d5a",
-    "--ty-text-primary": "#f4f6ff",
-    "--ty-text-secondary": "#c4cee8",
-    "--ty-text-caption": "#94a2c7",
-    "--ty-text-on-inverse": "#101426"
+    "--ty-theme-primary": "#efb862",
+    "--ty-text-link": "#bfaeff",
+    "--ty-background-base": "#120d1c",
+    "--ty-background-pc-sidebar": "#0d0915",
+    "--ty-background-card": "#1d162d",
+    "--ty-background-user-query": "#34264e",
+    "--ty-text-primary": "#f7f1ff",
+    "--ty-text-secondary": "#d5cae8",
+    "--ty-text-caption": "#a597bd"
   },
-  "accentPresets": ["#e5b969", "#7ba3ff", "#9c8cff"],
+  "accentPresets": ["#efb862", "#bfaeff", "#e88fb8", "#7fb6ff"],
   "mascotLines": [
-    "Custom skin active! Press Cmd+Shift+K anytime to fine-tune ✨"
+    "Lamps on — let's get to work!",
+    "Press ⌘⇧K (Windows: Ctrl+Shift+K) to fine-tune wallpaper and motion anytime ✨"
   ]
 }
 \`\`\`
 
-## 3. Hard Constraints (Validated Automatically on Import)
-- **WCAG AA Contrast**:
-  - \`baseGround\`: \`"dark"\` or \`"light"\`.
-  - \`--ty-text-primary\` vs \`--ty-background-card\` >= **7.0:1**; \`--ty-text-secondary\` vs \`--ty-background-base\` >= **4.5:1**; \`--ty-text-on-inverse\` vs \`--ty-theme-primary\` >= **4.5:1**.
-  - All 7 Qianwen token namespaces (sidebar, segmented pills, composer, popovers, Markdown, Workbench, Settings window) are derived automatically from the 10 core tokens above.
-  - Only hex (\`#RRGGBB\`) or \`rgba(...)\` values allowed. Never use \`url(...)\`, \`@import\`, or semicolons.
-- **Artwork & Motion**:
-  - \`assets\` slots are all optional — even a single \`wallpaper.jpg\` works cleanly!
-  - \`intro.style\`: \`"veil" | "breeze" | "porcelain" | "milktea" | "neon" | "sakura" | "ink" | "amber"\` — picks the intro signature (slit-of-light / watercolour gust / glaze bloom / milk-tea swirl / glitch scan / petal wind / ink wash / lamp ignition). The intro is performed on \`wallpaper.jpg\` itself and lands pixel-exact on the backdrop.
-  - \`intro.focus\` (optional): the character's eye position in the wallpaper image, normalized 0–1 (\`{ "x": 0.68, "y": 0.29 }\`). Line art starts there and the camera pulls out from it.
-  - \`intro.anchor\` (optional): where the colour reveal bursts from, normalized 0–1 (fan, cup, lamp…).
-  - \`particleTheme.type\`: \`"stardust" | "pearls" | "cyber" | "sakura" | "inkgold" | "embers"\`.
-  - \`defaults.radiusStyle\`: \`"sharp" | "balanced" | "soft"\`.
-  - Max 6 MB per image (PNG / JPEG / WebP only, no SVG), max 18 MB total zip.
+### 3.2 With a dedicated intro picture \`intro.jpg\` (optional)
 
-## 4. Packaging Command
-\`\`\`bash
-(cd skin-build && zip -r ../my-qwen-skin.qwskin.zip skin.json assets)
+Starting from 3.1, change two parts:
+
+\`\`\`json
+"assets": {
+  "wallpaper": "assets/wallpaper.jpg",
+  "introImage": "assets/intro.jpg"
+},
+"intro": {
+  "style": "veil",
+  "bridge": "curtain",
+  "titleAlign": "right",
+  "kicker": "LADY QWEN · MIDNIGHT ORCHID",
+  "title": "Orchid · Curtain Up",
+  "line": "\\"The lamps are lit — what shall we get done today?\\"",
+  "focus": { "x": 0.37, "y": 0.44 },
+  "anchor": { "x": 0.1, "y": 0.74 },
+  "wallpaperFocus": { "x": 0.72, "y": 0.3 },
+  "crops": [
+    { "x": 0.69, "y": 0.70, "z": 2.3 },
+    { "x": 0.38, "y": 0.71, "z": 2.4 },
+    { "x": 0.27, "y": 0.48, "z": 2.7 },
+    { "x": 0.37, "y": 0.44, "z": 3.1 }
+  ]
+}
 \`\`\`
-After packaging, report the \`.qwskin.zip\` path, palette hex codes, and contrast check so I can drag & drop it directly into Qwen Skin Studio (\`Cmd+Shift+K\` -> 皮肤方案 -> 导入皮肤包). (If you cannot generate files/images, output the complete \`skin.json\` code block so I can paste-import it directly.)
+
+Note the coordinate switch (see 4.3): **with \`introImage\`, \`focus\` / \`anchor\` / \`crops\` are coordinates on \`intro.jpg\`, and the eye position on the wallpaper goes into \`wallpaperFocus\`.**
 
 ---
-My desired Qwen skin theme / character / reference images:
+
+## 4. Field rules (actual importer behavior)
+
+### 4.1 Basics
+| Field | Rule |
+|---|---|
+| \`schemaVersion\` | always \`1\` (anything else rejects the pack) |
+| \`id\` | lowercase letters, digits, hyphens, ≤ 48 chars; not \`native\`; a clash with an existing skin gets a \`-2\` suffix |
+| \`name\` | **required**, ≤ 40 chars (can also be renamed in the import dialog) |
+| \`subtitle\` ≤ 48, \`badge\` ≤ 16, \`description\` ≤ 180 chars | longer values are truncated |
+| \`baseGround\` | \`"dark"\` or \`"light"\` (anything else counts as dark) |
+| \`assets\` | only \`wallpaper\` / \`introImage\` / \`mascotChibi\` / \`mascotFullbody\` (plus legacy \`introPortrait\`, not recommended); values are in-pack relative paths |
+
+### 4.2 \`tokens\` (required object)
+- Keys must be \`--ty-*\` or \`--qw-*\`; values non-empty strings without \`;\` \`{\` \`}\` \`<\` \`>\` \`\\\`, newlines, \`/*\`, \`url(\`, \`@import\`, \`expression(\`, \`javascript:\`.
+- These core colors accept **only** \`#RRGGBB\` or \`rgba(r,g,b,a)\` (comma form; \`hsl()\`, color names and \`rgb(r g b / a)\` are rejected). **Prefer opaque \`#RRGGBB\`**: alpha is dropped when the engine derives surface layers.
+  \`--ty-theme-primary\` (accent / primary button), \`--ty-background-base\` (canvas), \`--ty-background-pc-sidebar\` (sidebar), \`--ty-background-card\` (cards / composer), \`--ty-text-primary\`, \`--ty-text-secondary\`, \`--ty-text-caption\`, optionally \`--ty-background-input\`, \`--ty-text-on-inverse\`, \`--ty-color-primary\`.
+- Also set \`--ty-text-link\` (secondary accent) and \`--ty-background-user-query\` (user bubble). The dozens of other variables (sidebar, menus, workbench, skill plaza, Markdown code blocks, settings window…) are derived automatically — don't hand-write them.
+- The primary-button text color is chosen **automatically** between \`#101426\` and \`#ffffff\` from the accent; \`--ty-text-on-inverse\` is overridden, so make sure **the accent reaches ≥ 4.5:1 against one of them**.
+- Lightness ladder: on dark skins \`pc-sidebar\` < \`base\` < \`card\` < \`user-query\` get progressively lighter; on light skins the reverse (or paper white) — don't let them blur together.
+
+### 4.3 \`intro\` (optional; omitted → auto-generated, dark→porcelain, light→milktea)
+| Field | Rule |
+|---|---|
+| \`style\` | one of these **lowercase** values, otherwise silently falls back to \`porcelain\` (dark) / \`milktea\` (light). **The intro's background, line-art and title colors are fixed per style and do NOT follow \`--ty-theme-primary\`. First pick the group by brightness, then the closest tone inside it: light skins (\`baseGround:"light"\`) may only use \`breeze\` / \`milktea\` / \`ink\` (light stage, dark title); dark skins may only use \`veil\` / \`porcelain\` / \`neon\` / \`sakura\` / \`amber\` (dark stage, white title). A wrong group makes the title unreadable, so the importer switches it to that group's default with a warning**: \`"veil"\` (lilac line art + warm gold; a light slit cuts the dark, with a blackout → four close-up flashes → white-flash build-up before the reveal; best for dark cinematic skins, used by the default skin) / \`"breeze"\` (indigo line art; watercolor blown open by wind, light skins) / \`"porcelain"\` (gold line art + blue-and-white; constellation strokes, porcelain glaze bloom) / \`"milktea"\` (taro purple; latte-art strokes, milk-tea swirl, falling pearls, light) / \`"neon"\` (cyan neon; hologram scan, slice glitch, crosshair lock) / \`"sakura"\` (rose pink; petals blown across reveal the color) / \`"ink"\` (ink black + cinnabar; dry-brush strokes, ink bloom, seal stamp, light rice paper) / \`"amber"\` (amber gold; a wick lights up, warm halo) |
+| \`kicker\` | ≤ 64 chars, small monospace caps, English recommended |
+| \`title\` | ≤ 40 chars; text before \` · \` is the big title (one line of huge type — **keep it short, ≤ 6 CJK characters or ~12 Latin letters**), text after \` · \` is the subtitle |
+| \`subtitle\` | optional, ≤ 40 chars, replaces the part of \`title\` after \` · \` |
+| \`line\` | ≤ 100 chars, one tagline |
+| \`focus\` | \`{x,y}\`, 0–1, normalized to the **performing picture**: the **center of the character's pupils** (not eyebrows or forehead) on \`wallpaper.jpg\` without \`introImage\`, on \`intro.jpg\` with it. Line art starts here and the camera pulls back from here. Measure it on the image you actually generated — don't copy the example |
+| \`anchor\` | \`{x,y}\`, 0–1, the reveal burst point (lamp, fan, cup, curtain gap…), same coordinate space as \`focus\` |
+| \`wallpaperFocus\` | \`{x,y}\`, 0–1, **only with \`introImage\`**: the eye position on \`wallpaper.jpg\` |
+| \`bridge\` | \`"curtain"\` or \`"none"\`; only with \`introImage\`, default \`"curtain"\` (a **deep-violet velvet** curtain sweeps into the wallpaper — made for dark skins; light skins should use \`"none"\` for a plain fade) |
+| \`titleAlign\` | only \`"right"\` (title on the right, for intro pictures with the character on the left); omit for the default left side |
+| \`crops\` | optional, **exactly 4** \`{x,y,z}\` (fewer drops all of them), same space as \`focus\`, \`z\` = zoom 1.4–4, ordered far to near with the eye last. Used only by \`veil\`'s four flashes; omitted → framed around the eye automatically |
+
+### 4.4 \`defaults\` (optional, clamped to range; tune them to your wallpaper's brightness instead of copying the example)
+\`wpOpacity\` 0.1–1 · \`wpBlur\` 0–14 (px) · \`surfaceOpacity\` 0.45–0.98 (frosted card opacity) · \`scrimOpacity\` 0–1 (reading scrim) · \`wpPosX\` 35–100 (wallpaper horizontal alignment %, **78–85** when the hero is on the right) · \`radiusStyle\` \`"sharp"|"balanced"|"soft"\` · \`mascotMode\` \`"none"|"chibi"|"fullbody"\` (**only chibi / fullbody when that mascot image ships, otherwise none**) · \`mascotOpacity\` 0.2–1 · \`particles\` / \`clickEffects\` / \`parallax\` booleans.
+
+### 4.5 Other
+- \`particleTheme.type\`: \`"stardust"|"pearls"|"cyber"|"sakura"|"inkgold"|"embers"\`; \`colors\` up to 4 \`#RRGGBB\`; \`count\` 10–48.
+- \`accentPresets\`: up to 6 \`#RRGGBB\`, the first ideally equal to \`--ty-theme-primary\`.
+- \`mascotLines\`: up to 5 lines, ≤ 80 chars each.
+- **Nowhere in skin.json (descriptions and lines included) may \`url(\`, \`@import\`, \`javascript:\` or \`expression(\` appear**, or the pack is rejected.
+
+---
+
+## 5. Contrast targets (scored in the import preview; failures are flagged yellow — get them all right the first time)
+
+- Primary text \`--ty-text-primary\` vs the "real card color" ≥ **7.0:1**, where real card color = \`--ty-background-card\` blended over \`--ty-background-base\` by \`surfaceOpacity\` (\`card × surfaceOpacity + base × (1 − surfaceOpacity)\`).
+- Secondary text \`--ty-text-secondary\` vs \`--ty-background-base\` ≥ **4.5:1**.
+- Accent \`--ty-theme-primary\` vs \`#101426\` or \`#ffffff\` (whichever is higher) ≥ **4.5:1**.
+- Contrast uses the WCAG 2.x relative-luminance formula.
+
+---
+
+## 6. Package, self-check and report
+
+1) Put \`skin.json\` and \`assets/\` into \`./skin-build/\`, then package (either way):
+
+\`\`\`bash
+# macOS / Linux
+cd skin-build && rm -f ../<slug>.qwskin.zip && zip -r -X ../<slug>.qwskin.zip skin.json assets && cd ..
+\`\`\`
+
+\`\`\`bash
+# any platform (Python 3)
+python3 -c "import zipfile,os;z=zipfile.ZipFile('<slug>.qwskin.zip','w',zipfile.ZIP_DEFLATED);[z.write(os.path.join(r,f),os.path.relpath(os.path.join(r,f),'skin-build').replace(os.sep,'/')) for r,_,fs in os.walk('skin-build') for f in fs if not f.startswith('.')];z.close()"
+\`\`\`
+
+2) Run this self-check (Python 3, no dependencies). **You are done only when it prints \`ALL CHECKS PASSED\`**; otherwise fix and re-package:
+
+\`\`\`python
+import json, sys, zipfile, re
+P = sys.argv[1] if len(sys.argv) > 1 else '<slug>.qwskin.zip'
+z = zipfile.ZipFile(P); names = [n for n in z.namelist() if not n.endswith('/') and '__MACOSX' not in n and not n.split('/')[-1].startswith('.')]
+errs = []
+import os
+if os.path.getsize(P) > 18 * 1024 * 1024: errs.append('zip > 18MB')
+if len(names) > 24: errs.append('文件数 > 24')
+roots = {n.split('/')[0] for n in names if '/' in n}
+pre = (list(roots)[0] + '/') if len(roots) == 1 and 'skin.json' not in names and list(roots)[0] != 'assets' else ''
+raw = z.read(pre + 'skin.json').decode('utf-8')
+if re.search(r'url\\s*\\(|@import|javascript\\s*:|expression\\s*\\(', raw, re.I): errs.append('skin.json 含禁止关键字')
+m = json.loads(raw)
+if m.get('schemaVersion', 1) not in (1, '1'): errs.append('schemaVersion 必须为 1')
+if not str(m.get('name', '')).strip(): errs.append('缺少 name')
+t = m.get('tokens')
+if not isinstance(t, dict): errs.append('缺少 tokens 对象'); t = {}
+HEX = re.compile(r'^#([0-9a-fA-F]{6})$')
+CORE = ['--ty-theme-primary','--ty-background-base','--ty-background-pc-sidebar','--ty-background-card','--ty-text-primary','--ty-text-secondary','--ty-text-caption']
+for k, v in t.items():
+    if not re.match(r'^--(ty|qw)-[a-z0-9-]+$', k, re.I): errs.append('非法 token 键 ' + k)
+    if not isinstance(v, str) or re.search(r'[;{}<>\\\\\\r\\n]|/\\*', v): errs.append('非法 token 值 ' + k)
+for k in CORE:
+    if k not in t or not HEX.match(t[k]): errs.append('核心色缺失或不是 #RRGGBB: ' + k)
+MAG = lambda b: b[:8] == b'\\x89PNG\\r\\n\\x1a\\n' or b[:3] == b'\\xff\\xd8\\xff' or (b[:4] == b'RIFF' and b[8:12] == b'WEBP')
+for slot, path in (m.get('assets') or {}).items():
+    if slot not in ('wallpaper','introImage','introPortrait','mascotChibi','mascotFullbody'): errs.append('未知 assets 槽位 ' + slot); continue
+    p = path.lstrip('./') if path.startswith('./') else path
+    if not re.match(r'^(assets/)?[^/]+\\.(png|jpe?g|webp)$', p, re.I): errs.append('非法路径 ' + path); continue
+    if pre + p not in names: errs.append('assets 引用了不存在的文件 ' + p); continue
+    b = z.read(pre + p)
+    if len(b) > 6 * 1024 * 1024: errs.append(p + ' > 6MB')
+    if not MAG(b): errs.append(p + ' 不是真实 PNG/JPEG/WebP')
+it = m.get('intro') or {}
+if it and it.get('style') not in ('veil','breeze','porcelain','milktea','neon','sakura','ink','amber'): errs.append('intro.style 非法')
+if it and m.get('baseGround') == 'light' and it.get('style') not in ('breeze','milktea','ink'): errs.append('浅色皮的 intro.style 只能是 breeze / milktea / ink')
+if it and m.get('baseGround', 'dark') != 'light' and it.get('style') in ('breeze','milktea','ink'): errs.append('暗色皮的 intro.style 只能是 veil / porcelain / neon / sakura / amber')
+if 'crops' in it and len(it['crops']) != 4: errs.append('intro.crops 必须正好 4 个')
+if 'introImage' in (m.get('assets') or {}) and 'wallpaperFocus' not in it: errs.append('有 introImage 时请填写 wallpaperFocus')
+d = m.get('defaults') or {}
+mm = d.get('mascotMode', 'none'); a = m.get('assets') or {}
+if (mm == 'chibi' and 'mascotChibi' not in a) or (mm == 'fullbody' and 'mascotFullbody' not in a): errs.append('mascotMode 指向了不存在的挂件')
+def lum(h):
+    c = [int(h[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def cr(a, b):
+    la, lb = sorted([lum(a), lum(b)], reverse=True); return (la + 0.05) / (lb + 0.05)
+def mix(a, b, w):
+    return '#' + ''.join('%02x' % round(int(a[i:i+2], 16) * w + int(b[i:i+2], 16) * (1 - w)) for i in (1, 3, 5))
+if all(k in t and HEX.match(t[k]) for k in CORE):
+    so = max(0.45, min(0.98, float(d.get('surfaceOpacity', 0.82))))
+    p1 = cr(t['--ty-text-primary'], mix(t['--ty-background-card'], t['--ty-background-base'], so))
+    p2 = cr(t['--ty-text-secondary'], t['--ty-background-base'])
+    p3 = max(cr(t['--ty-theme-primary'], '#101426'), cr(t['--ty-theme-primary'], '#ffffff'))
+    print('contrast primary %.2f  secondary %.2f  button %.2f' % (p1, p2, p3))
+    if p1 < 7: errs.append('主字对比度 < 7.0')
+    if p2 < 4.5: errs.append('次字对比度 < 4.5')
+    if p3 < 4.5: errs.append('强调色按钮对比度 < 4.5')
+print('\\n'.join('ERROR: ' + e for e in errs) if errs else 'ALL CHECKS PASSED')
+\`\`\`
+
+3) Report:
+- full path and size of the \`.qwskin.zip\`;
+- files inside (name, pixel size, file size);
+- core palette (hex of every token) and the three contrast ratios from the self-check;
+- the chosen \`intro.style\` and how you measured \`focus\` and the other coordinates on the image.
+
+How to import: in Qianwen press \`⌘⇧K\` (Windows: \`Ctrl+Shift+K\`) → "Skin schemes" → "Custom & external skin packs (DIY)", drop the \`.qwskin.zip\` in or click "Import skin pack", preview, then enable. For option B click "Paste JSON" and **paste only the \`\`\`json block**.
+
+---
+The Qianwen skin theme / character concept / local reference images I want this time:
 `;
     }
 
-    return `# 千问皮肤工坊 · 外部 AI / Agent 自定义皮肤包制作规范（.qwskin.zip）
+    return `# 千问皮肤工坊 · 外部 AI / Agent 自定义皮肤包制作规范（.qwskin.zip · schemaVersion 1）
 
-请严格按照以下契约，为我创作并打包一个自包含、跨版本升级不失效的 **千问桌面端 / 网页版皮肤包**（\`<slug>.qwskin.zip\`）。
-不要编写覆盖 DOM 的任意 CSS 或 JS，也不要使用任何外链图片 URL；千问皮肤工坊通过「声明式 \`--ty-*\` 语义变量 + 本地验证图片资产 + 全屏开场与粒子引擎」渲染，导入时会自动校验 WCAG 对比度与图片魔数安全格式。
+请严格按照下面的契约，为我创作并打包一个**可以直接导入**的千问桌面端 / 网页版皮肤包。
+皮肤只通过「声明式 \`--ty-*\` 语义颜色变量 + 本地图片 + 开场/粒子参数」生效：**不要写任何 CSS / JS，不要用任何外链图片 URL，不要发明清单里没有的字段**。导入器会做 ZIP 结构、图片魔数、安全关键字与 WCAG 对比度检查，任何一条硬性规则不满足都会整包拒收。
 
-## 1. 标准皮肤包目录结构
+---
+
+## 0. 最终交付物（二选一）
+
+- **A. 完整皮肤包（推荐，带壁纸和开场）**：一个 \`<slug>.qwskin.zip\` 文件。请把它保存为真实文件并告诉我完整路径。
+- **B. 纯配色 JSON（只在你无法写文件或无法生图时使用）**：只输出**一个** \`\`\`json 代码块，代码块前后不要夹带任何说明文字，\`assets\` 写 \`{}\`。纯 JSON 只会生效配色、粒子与文案，**不会带任何图片**（导入器会忽略 JSON 里的图片路径，外链 URL 会直接被拒）。
+
+做完后请按第 6 节汇报。
+
+---
+
+## 1. 压缩包目录结构（文件名请原样照抄）
+
 \`\`\`text
 <slug>.qwskin.zip
-├── skin.json                    # 必填清单文件（schemaVersion: 1）
-└── assets/                      # 可选：本地图片资产（仅 PNG / JPEG / WebP，单张 <= 6 MB）
-    ├── wallpaper.jpg            # 推荐 16:9 宽屏（如 1920×1080 或 1376×768），主角放右侧 65%~85%，左侧留暗/浅负空间承托文字
-    ├── intro-portrait.png       # 可选（旧版兼容）：仅在没有壁纸时使用；v2 开场直接演出 wallpaper.jpg
-    ├── mascot-chibi.png         # 可选：右下角 Q 版陪伴挂件（纯透明底 RGBA PNG/WebP，512~640px 裁边）
-    └── mascot-fullbody.png      # 可选：右下角正比立绘挂件（纯透明底 RGBA PNG/WebP，512×900 裁边）
+├── skin.json              # 必填：清单（UTF-8、标准 JSON，不能有注释和尾逗号）
+└── assets/
+    ├── wallpaper.jpg      # 必填（A 方案）：主题宽屏壁纸，开场最后一帧也落在这张图上
+    ├── intro.jpg          # 可选：专属开场画面；有它时开场先演这张，再用「帘幕扫过」转场到壁纸
+    ├── mascot-chibi.png   # 可选：右下角 Q 版挂件（必须是真透明底）
+    └── mascot-fullbody.png# 可选：右下角正比立绘挂件（必须是真透明底）
 \`\`\`
-> 提示：\`assets/\` 下所有图片均按需可选——哪怕只生成 1 张 16:9 \`wallpaper.jpg\` 也能完整导入生效；只要有壁纸，开场就会直接在你的壁纸上演出「勾线 → 显影 → 点睛」，最后一帧与壁纸逐像素对齐、主界面原地浮现！
 
-## 2. \`skin.json\` 完整示例（只需填核心 10 个色值，其余 7 套千问变量自动派生）
+硬性规则：
+- \`skin.json\` 必须在压缩包根目录（或者整个包只有一层外壳文件夹，导入器会自动剥掉这一层）。
+- 图片只能放在根目录或 \`assets/\` 下一层，不能再建子目录；扩展名只能是 \`.jpg\` / \`.jpeg\` / \`.png\` / \`.webp\`，并且**文件内容必须真的是该格式**（按文件头魔数校验，禁止 SVG / GIF / AVIF / HEIC）。
+- **\`skin.json\` 的 \`assets\` 里只能写包里真实存在的文件**。某张图生成失败就把它从 \`assets\` 里删掉（导入器会跳过不存在的图并给出警告，但对应效果就没了）。
+- 单张图片 ≤ 6 MB，整个 zip ≤ 18 MB，解压后总计 ≤ 30 MB，有效文件 ≤ 24 个；不要加密、不要分卷、不要 ZIP64。
+
+---
+
+## 2. 图片生成要求
+
+**通用**：原创角色与原创场景；不要使用任何现有动漫/游戏/影视角色、品牌 Logo、水印、真人肖像；画面健康得体，服装完整、姿态自然，不要任何擦边、暴露或性暗示内容；画面里不要出现文字。
+
+**人物手部**：生图最容易出错的是手。手臂要从肩膀连贯地连到手，每只手五根手指、不多手不少手；尽量用不需要抓东西的放松姿势（例如双手收在袖中、交叠放在身前，或让手不入画），生成后请放大检查，畸形就重画。
+
+| 文件 | 尺寸 / 格式 | 构图要求 |
+|---|---|---|
+| \`wallpaper.jpg\` | **16:9**，推荐 2560×1440（至少 1920×1080），JPEG 质量 85~90（通常 0.3~1.5 MB） | 主角放在画面右侧 **60%~85%** 区间，脸和眼睛在上半部；左侧约 45% 保持干净、低细节、低对比（暗色皮用深色、浅色皮用浅色），用来承托聊天文字。不要拉伸变形；生图工具只能出 3:2 / 1:1 时，请**裁切**成 16:9 再保存。 |
+| \`intro.jpg\`（可选，**只有我明确要求专属开场画面时才做**，默认只做壁纸） | **16:9**，1920×1080，JPEG | 与 \`wallpaper.jpg\` 是**同一个角色、同一套服装和发型**的开场专属电影感画面（比如角色从帘幕后探身、推门、回眸），会全屏铺满并居中裁切，所以人物脸部放在画面中央 70% 安全区内；标题文字所在的那一侧（默认左侧，\`titleAlign:"right"\` 时为右侧）保持干净。 |
+| \`mascot-chibi.png\`（可选） | PNG/WebP **带真实 alpha 透明通道**，约 650×900，四周裁掉空白 | Q 版全身；界面用图片 alpha 做遮罩，**底色不透明的图会显示成一整块方框**——生图工具做不出真透明就不要提供挂件。 |
+| \`mascot-fullbody.png\`（可选） | PNG/WebP 真透明，约 460×900，裁边 | 正比例全身立绘，同上。 |
+
+> 只有一张 \`wallpaper.jpg\` 就能完整生效：开场会直接在壁纸上演出「勾线 → 显影 → 点睛」，最后一帧与壁纸逐像素对齐，主界面原地浮现。
+
+---
+
+## 3. \`skin.json\` 模板
+
+### 3.1 只有壁纸（最常用，直接改值即可）
+
 \`\`\`json
 {
   "schemaVersion": 1,
-  "id": "replace-with-unique-skin-slug",
-  "name": "我的专属千问皮肤",
-  "subtitle": "主题气质 · 暗色/浅色",
-  "badge": "DIY定制",
+  "id": "midnight-orchid",
+  "name": "午夜兰庭",
+  "subtitle": "紫金夜色 · 暗色",
+  "badge": "DIY",
   "baseGround": "dark",
-  "description": "一句话描述这套皮肤的画面氛围与配色特点。",
+  "description": "深紫夜色庭院与暖金灯火，左侧暗场承托文字，大小姐倚栏立于右侧。",
   "assets": {
-    "wallpaper": "./assets/wallpaper.jpg",
-    "introPortrait": "./assets/intro-portrait.png",
-    "mascotChibi": "./assets/mascot-chibi.png"
+    "wallpaper": "assets/wallpaper.jpg"
   },
   "intro": {
-    "style": "porcelain",
-    "kicker": "QWEN SKIN · CUSTOM THEME",
-    "title": "我的专属皮肤 · 启幕",
-    "line": "「专属主题已就位，今天想一起完成什么大作呢？」",
-    "focus": { "x": 0.68, "y": 0.29 },
-    "anchor": { "x": 0.55, "y": 0.45 }
+    "style": "veil",
+    "kicker": "LADY QWEN · MIDNIGHT ORCHID",
+    "title": "午夜兰庭 · 启幕",
+    "line": "「灯已点亮，今天想一起完成什么？」",
+    "focus": { "x": 0.72, "y": 0.3 },
+    "anchor": { "x": 0.6, "y": 0.55 }
   },
   "defaults": {
-    "wpOpacity": 0.88,
+    "wpOpacity": 0.9,
     "wpBlur": 0,
-    "surfaceOpacity": 0.80,
-    "scrimOpacity": 0.70,
-    "wpPosX": 82,
+    "surfaceOpacity": 0.8,
+    "scrimOpacity": 0.65,
+    "wpPosX": 80,
     "radiusStyle": "soft",
     "mascotMode": "none",
-    "mascotOpacity": 0.90,
+    "mascotOpacity": 0.9,
     "particles": true,
     "clickEffects": true,
     "parallax": true
   },
   "particleTheme": {
     "type": "stardust",
-    "colors": ["#e5b969", "#8eb4ff", "#ffffff"],
-    "count": 30
+    "colors": ["#efb862", "#c9b6ff", "#fff1d6"],
+    "count": 26
   },
   "tokens": {
-    "--ty-theme-primary": "#e5b969",
-    "--ty-text-link": "#7ba3ff",
-    "--ty-background-base": "#0e1224",
-    "--ty-background-pc-sidebar": "#090c1a",
-    "--ty-background-card": "#161e3d",
-    "--ty-background-user-query": "#222d5a",
-    "--ty-text-primary": "#f4f6ff",
-    "--ty-text-secondary": "#c4cee8",
-    "--ty-text-caption": "#94a2c7",
-    "--ty-text-on-inverse": "#101426"
+    "--ty-theme-primary": "#efb862",
+    "--ty-text-link": "#bfaeff",
+    "--ty-background-base": "#120d1c",
+    "--ty-background-pc-sidebar": "#0d0915",
+    "--ty-background-card": "#1d162d",
+    "--ty-background-user-query": "#34264e",
+    "--ty-text-primary": "#f7f1ff",
+    "--ty-text-secondary": "#d5cae8",
+    "--ty-text-caption": "#a597bd"
   },
-  "accentPresets": ["#e5b969", "#7ba3ff", "#9c8cff", "#5cd6d0"],
+  "accentPresets": ["#efb862", "#bfaeff", "#e88fb8", "#7fb6ff"],
   "mascotLines": [
-    "专属皮肤已就位，需要我帮你写代码或整理文档吗？",
-    "按 ⌘⇧K 可以随时微调壁纸、毛玻璃透明度与动效开关 ✨"
+    "灯亮啦，今天也请多指教～",
+    "按 ⌘⇧K（Windows：Ctrl+Shift+K）可以随时微调壁纸与动效 ✨"
   ]
 }
 \`\`\`
 
-## 3. 硬性校验规范与设计秘籍（导入时自动体检）
-- **颜色层次与 WCAG AA 对比度红线**：
-  - \`baseGround\` 填 \`"dark"\`（暗色）或 \`"light"\`（浅色）。
-  - \`--ty-background-pc-sidebar\`（侧栏）、\`--ty-background-base\`（画布底）、\`--ty-background-card\`（卡片/输入胶囊）、\`--ty-background-user-query\`（用户气泡）请保持清晰明度阶梯，避免糊成一片。
-  - 主字 \`--ty-text-primary\` 相对 \`--ty-background-card\` 建议 **≥ 7.0:1**；次字 \`--ty-text-secondary\` 相对 \`--ty-background-base\` **≥ 4.5:1**；主按钮反色字 \`--ty-text-on-inverse\` 相对 \`--ty-theme-primary\` **≥ 4.5:1**。
-  - 仅使用 \`#RRGGBB\` 或 \`rgba(...)\`；严禁出现 \`url(...)\`、\`@import\`、\`javascript:\` 或分号。千问的侧栏、模型下拉、工作台、技能广场、Markdown 代码块与独立设置窗口色阶会由引擎自动编译派生。
-- **开场动效、粒子与生图建议**：
-  - \`intro.style\` 可选：\`"veil"\`（暗场光缝劈开 · 适合暗色电影感壁纸）/ \`"breeze"\`（风吹水彩铺开 · 适合浅色水彩壁纸）/ \`"porcelain"\`（星座勾线 · 青花釉晕开）/ \`"milktea"\`（拉花流线 · 奶茶旋涡 · 珍珠落下）/ \`"neon"\`（全息扫描 · 切片故障 · 准星锁瞳）/ \`"sakura"\`（落樱风吹显色 · 暮光斜扫）/ \`"ink"\`（飞白勾线 · 墨滴晕染 · 朱砂落印）/ \`"amber"\`（灯芯点燃 · 暖光圈照亮）。
-  - \`intro.focus\`（可选）：壁纸里大小姐**眼睛**的位置（按壁纸原图归一化 0~1），勾线从这里出发、镜头从这里拉远。
-  - \`intro.anchor\`（可选）：显影的爆发点（折扇 / 奶茶杯 / 台灯等），同样归一化 0~1。
-  - \`particleTheme.type\` 可选：\`"stardust"\` / \`"pearls"\` / \`"cyber"\` / \`"sakura"\` / \`"inkgold"\` / \`"embers"\`。
-  - \`defaults.radiusStyle\` 可选：\`"sharp"\`（机能直角）/ \`"balanced"\`（经典平衡）/ \`"soft"\`（柔和圆润）。
-  - **16:9 壁纸构图秘籍**：把画面主角放在右侧 65%~85%，左侧保持干净深色（暗皮）或干净浅色留白（浅皮），并将 \`defaults.wpPosX\` 设为 \`80~85\`，保证聊天文字永远清晰可读。
-  - 单张图片 ≤ 6 MB（仅 PNG / JPEG / WebP，禁 SVG），整个压缩包 ≤ 18 MB。
+### 3.2 带专属开场画面 \`intro.jpg\`（可选进阶）
 
-## 4. 打包交付命令
-将生成的 \`skin.json\` 与 \`assets/\` 放进工作目录（如 \`./skin-build/\`）后执行：
-\`\`\`bash
-(cd skin-build && zip -r ../my-qwen-skin.qwskin.zip skin.json assets)
+在 3.1 的基础上改两处：
+
+\`\`\`json
+"assets": {
+  "wallpaper": "assets/wallpaper.jpg",
+  "introImage": "assets/intro.jpg"
+},
+"intro": {
+  "style": "veil",
+  "bridge": "curtain",
+  "titleAlign": "right",
+  "kicker": "LADY QWEN · MIDNIGHT ORCHID",
+  "title": "午夜兰庭 · 启幕",
+  "line": "「灯已点亮，今天想一起完成什么？」",
+  "focus": { "x": 0.37, "y": 0.44 },
+  "anchor": { "x": 0.1, "y": 0.74 },
+  "wallpaperFocus": { "x": 0.72, "y": 0.3 },
+  "crops": [
+    { "x": 0.69, "y": 0.70, "z": 2.3 },
+    { "x": 0.38, "y": 0.71, "z": 2.4 },
+    { "x": 0.27, "y": 0.48, "z": 2.7 },
+    { "x": 0.37, "y": 0.44, "z": 3.1 }
+  ]
+}
 \`\`\`
-打包完成后请汇报 \`.qwskin.zip\` 的完整路径、核心色板与对比度自检结果，我会在千问中按 \`⌘⇧K\` →「皮肤方案」→「导入皮肤包」一键拖入预览并启用！
-> 若你当前环境不支持写文件或生图，也可以直接输出上面的 \`skin.json\` 完整代码块，我会点「粘贴 JSON」直接导入生效。
+
+注意坐标含义会变（见 4.3）：**有 \`introImage\` 时 \`focus\` / \`anchor\` / \`crops\` 都是 \`intro.jpg\` 上的坐标，壁纸上的眼睛位置改写在 \`wallpaperFocus\`。**
+
+---
+
+## 4. 字段规范（导入器实际行为）
+
+### 4.1 基础字段
+| 字段 | 规则 |
+|---|---|
+| \`schemaVersion\` | 固定 \`1\`（其他值整包拒收） |
+| \`id\` | 小写字母、数字、连字符，≤ 48 字符；不要用 \`native\`；与已有皮肤重名时会自动加 \`-2\` 后缀 |
+| \`name\` | **必填**，≤ 40 字（导入时还可以在弹窗里改名） |
+| \`subtitle\` ≤ 48 字，\`badge\` ≤ 16 字，\`description\` ≤ 180 字 | 超长会被截断 |
+| \`baseGround\` | \`"dark"\` 或 \`"light"\`（其他值按 dark 处理） |
+| \`assets\` | 只认 \`wallpaper\` / \`introImage\` / \`mascotChibi\` / \`mascotFullbody\`（以及旧版 \`introPortrait\`，有壁纸时开场用不到，不建议提供）；值是包内相对路径字符串 |
+
+### 4.2 \`tokens\`（必填对象）
+- 键名只能是 \`--ty-*\` 或 \`--qw-*\`；值必须是非空字符串，不能含 \`;\` \`{\` \`}\` \`<\` \`>\` \`\\\`、换行、\`/*\`、\`url(\`、\`@import\`、\`expression(\`、\`javascript:\`。
+- 下面这些核心色**只能**写 \`#RRGGBB\` 或 \`rgba(r,g,b,a)\`（逗号分隔；\`hsl()\`、颜色英文名、\`rgb(r g b / a)\` 新语法都会被拒）。**推荐一律用不透明的 \`#RRGGBB\`**，因为引擎派生各层表面色时会丢掉 alpha：
+  \`--ty-theme-primary\`（强调色/主按钮）、\`--ty-background-base\`（画布底）、\`--ty-background-pc-sidebar\`（侧栏）、\`--ty-background-card\`（卡片/输入框）、\`--ty-text-primary\`、\`--ty-text-secondary\`、\`--ty-text-caption\`，以及可选的 \`--ty-background-input\`、\`--ty-text-on-inverse\`、\`--ty-color-primary\`。
+- 另外建议填写 \`--ty-text-link\`（次强调色）与 \`--ty-background-user-query\`（用户气泡）。其余侧栏、下拉、工作台、技能广场、Markdown 代码块、独立设置窗等几十个变量都由引擎自动派生，不需要也不建议手写。
+- 主按钮上的文字颜色由引擎根据强调色**自动**在 \`#101426\`（深）和 \`#ffffff\`（白）之间二选一，\`--ty-text-on-inverse\` 写了也会被覆盖，所以请直接保证**强调色与其中之一的对比度 ≥ 4.5:1**。
+- 明度阶梯：暗色皮 \`pc-sidebar\` < \`base\` < \`card\` < \`user-query\` 逐级变亮；浅色皮反过来逐级变深或保持纸白，不要糊成一片。
+
+### 4.3 \`intro\`（可选；不写时导入器会按 dark→porcelain、light→milktea 自动生成）
+| 字段 | 规则 |
+|---|---|
+| \`style\` | 必须是下列**小写**值之一，否则静默回退成 \`porcelain\`（dark）/ \`milktea\`（light）。**开场的底色、线稿与标题颜色由 style 固定，不跟随 \`--ty-theme-primary\`。先按深浅选组，再在组内挑色调最接近的一种：浅色皮（\`baseGround:"light"\`）只能用 \`breeze\` / \`milktea\` / \`ink\`（浅底深色标题）；暗色皮只能用 \`veil\` / \`porcelain\` / \`neon\` / \`sakura\` / \`amber\`（暗场白字标题）。选错组时标题会看不清，导入器会自动改成同组默认并提示**：\`"veil"\`（淡紫线稿 + 暖金；暗场光缝劈开 + 显影前「黑场 → 四连闪特写 → 闪白」蓄力，最适合暗色电影感，默认主题帘影流光同款）/ \`"breeze"\`（靛蓝线稿；风吹水彩铺开，适合浅色水彩）/ \`"porcelain"\`（鎏金线稿 + 青花蓝；星座勾线 · 青花釉晕开）/ \`"milktea"\`（香芋紫；拉花流线 · 奶茶旋涡 · 珍珠落下，浅色）/ \`"neon"\`（青色霓虹；全息扫描 · 切片故障 · 准星锁瞳）/ \`"sakura"\`（绯粉；落樱风吹显色）/ \`"ink"\`（墨黑 + 朱砂；飞白勾线 · 墨晕 · 朱砂落印，浅色宣纸）/ \`"amber"\`（琥珀暖金；灯芯点燃 · 暖光圈） |
+| \`kicker\` | ≤ 64 字符，小号等宽大写字，建议英文 |
+| \`title\` | ≤ 40 字；\` · \` 前是大标题（单行巨字，**建议 ≤ 6 个汉字**，太长会超出屏幕），\` · \` 后是副标题 |
+| \`subtitle\` | 可选，≤ 40 字，写了会替代 \`title\` 里 \` · \` 之后的副标题 |
+| \`line\` | ≤ 100 字，一句台词 |
+| \`focus\` | \`{x,y}\`，0~1，按**表演画面原图**宽高归一化：没有 \`introImage\` 时是 \`wallpaper.jpg\` 里角色**两眼瞳孔中心**（不是眉毛或额头）的位置，有 \`introImage\` 时是 \`intro.jpg\` 里眼睛的位置。勾线从这里出发、镜头从这里拉远。请根据你实际生成的图来填，不要照抄示例 |
+| \`anchor\` | \`{x,y}\`，0~1，显影爆发点（灯、扇、杯、帘缝等），坐标系同 \`focus\` |
+| \`wallpaperFocus\` | \`{x,y}\`，0~1，**仅在有 \`introImage\` 时使用**：\`wallpaper.jpg\` 里眼睛的位置 |
+| \`bridge\` | \`"curtain"\` 或 \`"none"\`；只在有 \`introImage\` 时生效，省略时默认 \`"curtain"\`（**深紫丝绒**帘幕扫过转场到壁纸，适合暗色皮；浅色皮建议写 \`"none"\` 直接淡入壁纸） |
+| \`titleAlign\` | 只能是 \`"right"\`（标题放右侧，适合人物在左的开场画面）；默认左侧就省略此字段 |
+| \`crops\` | 可选，**必须正好 4 个** \`{x,y,z}\`（少于 4 个整组丢弃），坐标系同 \`focus\`，\`z\` 为放大倍数 1.4~4；顺序由远到近，最后一个就是眼睛。只有 \`veil\` 的四连闪会用到，省略则自动围绕眼睛取景 |
+
+### 4.4 \`defaults\`（可选，超出范围会被夹紧；请按你的壁纸明暗来调，不要照抄示例）
+\`wpOpacity\` 0.1~1（壁纸不透明度）· \`wpBlur\` 0~14（像素）· \`surfaceOpacity\` 0.45~0.98（毛玻璃卡片不透明度）· \`scrimOpacity\` 0~1（阅读遮罩）· \`wpPosX\` 35~100（壁纸水平对齐百分比，主角在右时用 **78~85**）· \`radiusStyle\` \`"sharp"|"balanced"|"soft"\` · \`mascotMode\` \`"none"|"chibi"|"fullbody"\`（**提供了对应挂件图才设为 chibi / fullbody，否则必须是 none**）· \`mascotOpacity\` 0.2~1 · \`particles\` / \`clickEffects\` / \`parallax\` 布尔值。
+
+### 4.5 其他
+- \`particleTheme.type\`：\`"stardust"|"pearls"|"cyber"|"sakura"|"inkgold"|"embers"\`；\`colors\` 最多 4 个 \`#RRGGBB\`；\`count\` 10~48。
+- \`accentPresets\`：最多 6 个 \`#RRGGBB\`，第一个建议等于 \`--ty-theme-primary\`。
+- \`mascotLines\`：最多 5 句，每句 ≤ 80 字。
+- **整个 skin.json（包括 description、台词）任何位置都不能出现 \`url(\`、\`@import\`、\`javascript:\`、\`expression(\` 这几个字样**，否则整包拒收。
+
+---
+
+## 5. 对比度目标（导入预览会打分；不达标会标黄警告，请一次做到全部达标）
+
+- 主字 \`--ty-text-primary\` 对「卡片实际底色」≥ **7.0:1**。卡片实际底色 = \`--ty-background-card\` 与 \`--ty-background-base\` 按 \`surfaceOpacity\` 混合（\`card × surfaceOpacity + base × (1 − surfaceOpacity)\`）。
+- 次字 \`--ty-text-secondary\` 对 \`--ty-background-base\` ≥ **4.5:1**。
+- 强调色 \`--ty-theme-primary\` 对 \`#101426\` 或 \`#ffffff\`（取较高者）≥ **4.5:1**。
+- 对比度按 WCAG 2.x 相对亮度公式计算。
+
+---
+
+## 6. 打包、自检与汇报
+
+1) 在工作目录 \`./skin-build/\` 下放好 \`skin.json\` 和 \`assets/\`，然后打包（任选其一）：
+
+\`\`\`bash
+# macOS / Linux
+cd skin-build && rm -f ../<slug>.qwskin.zip && zip -r -X ../<slug>.qwskin.zip skin.json assets && cd ..
+\`\`\`
+
+\`\`\`bash
+# 任意平台（Python 3）
+python3 -c "import zipfile,os;z=zipfile.ZipFile('<slug>.qwskin.zip','w',zipfile.ZIP_DEFLATED);[z.write(os.path.join(r,f),os.path.relpath(os.path.join(r,f),'skin-build').replace(os.sep,'/')) for r,_,fs in os.walk('skin-build') for f in fs if not f.startswith('.')];z.close()"
+\`\`\`
+
+2) 打包后运行下面的自检脚本（Python 3，无第三方依赖），**输出 \`ALL CHECKS PASSED\` 才算完成**，否则按提示修正后重新打包：
+
+\`\`\`python
+import json, sys, zipfile, re
+P = sys.argv[1] if len(sys.argv) > 1 else '<slug>.qwskin.zip'
+z = zipfile.ZipFile(P); names = [n for n in z.namelist() if not n.endswith('/') and '__MACOSX' not in n and not n.split('/')[-1].startswith('.')]
+errs = []
+import os
+if os.path.getsize(P) > 18 * 1024 * 1024: errs.append('zip > 18MB')
+if len(names) > 24: errs.append('文件数 > 24')
+roots = {n.split('/')[0] for n in names if '/' in n}
+pre = (list(roots)[0] + '/') if len(roots) == 1 and 'skin.json' not in names and list(roots)[0] != 'assets' else ''
+raw = z.read(pre + 'skin.json').decode('utf-8')
+if re.search(r'url\\s*\\(|@import|javascript\\s*:|expression\\s*\\(', raw, re.I): errs.append('skin.json 含禁止关键字')
+m = json.loads(raw)
+if m.get('schemaVersion', 1) not in (1, '1'): errs.append('schemaVersion 必须为 1')
+if not str(m.get('name', '')).strip(): errs.append('缺少 name')
+t = m.get('tokens')
+if not isinstance(t, dict): errs.append('缺少 tokens 对象'); t = {}
+HEX = re.compile(r'^#([0-9a-fA-F]{6})$')
+CORE = ['--ty-theme-primary','--ty-background-base','--ty-background-pc-sidebar','--ty-background-card','--ty-text-primary','--ty-text-secondary','--ty-text-caption']
+for k, v in t.items():
+    if not re.match(r'^--(ty|qw)-[a-z0-9-]+$', k, re.I): errs.append('非法 token 键 ' + k)
+    if not isinstance(v, str) or re.search(r'[;{}<>\\\\\\r\\n]|/\\*', v): errs.append('非法 token 值 ' + k)
+for k in CORE:
+    if k not in t or not HEX.match(t[k]): errs.append('核心色缺失或不是 #RRGGBB: ' + k)
+MAG = lambda b: b[:8] == b'\\x89PNG\\r\\n\\x1a\\n' or b[:3] == b'\\xff\\xd8\\xff' or (b[:4] == b'RIFF' and b[8:12] == b'WEBP')
+for slot, path in (m.get('assets') or {}).items():
+    if slot not in ('wallpaper','introImage','introPortrait','mascotChibi','mascotFullbody'): errs.append('未知 assets 槽位 ' + slot); continue
+    p = path.lstrip('./') if path.startswith('./') else path
+    if not re.match(r'^(assets/)?[^/]+\\.(png|jpe?g|webp)$', p, re.I): errs.append('非法路径 ' + path); continue
+    if pre + p not in names: errs.append('assets 引用了不存在的文件 ' + p); continue
+    b = z.read(pre + p)
+    if len(b) > 6 * 1024 * 1024: errs.append(p + ' > 6MB')
+    if not MAG(b): errs.append(p + ' 不是真实 PNG/JPEG/WebP')
+it = m.get('intro') or {}
+if it and it.get('style') not in ('veil','breeze','porcelain','milktea','neon','sakura','ink','amber'): errs.append('intro.style 非法')
+if it and m.get('baseGround') == 'light' and it.get('style') not in ('breeze','milktea','ink'): errs.append('浅色皮的 intro.style 只能是 breeze / milktea / ink')
+if it and m.get('baseGround', 'dark') != 'light' and it.get('style') in ('breeze','milktea','ink'): errs.append('暗色皮的 intro.style 只能是 veil / porcelain / neon / sakura / amber')
+if 'crops' in it and len(it['crops']) != 4: errs.append('intro.crops 必须正好 4 个')
+if 'introImage' in (m.get('assets') or {}) and 'wallpaperFocus' not in it: errs.append('有 introImage 时请填写 wallpaperFocus')
+d = m.get('defaults') or {}
+mm = d.get('mascotMode', 'none'); a = m.get('assets') or {}
+if (mm == 'chibi' and 'mascotChibi' not in a) or (mm == 'fullbody' and 'mascotFullbody' not in a): errs.append('mascotMode 指向了不存在的挂件')
+def lum(h):
+    c = [int(h[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def cr(a, b):
+    la, lb = sorted([lum(a), lum(b)], reverse=True); return (la + 0.05) / (lb + 0.05)
+def mix(a, b, w):
+    return '#' + ''.join('%02x' % round(int(a[i:i+2], 16) * w + int(b[i:i+2], 16) * (1 - w)) for i in (1, 3, 5))
+if all(k in t and HEX.match(t[k]) for k in CORE):
+    so = max(0.45, min(0.98, float(d.get('surfaceOpacity', 0.82))))
+    p1 = cr(t['--ty-text-primary'], mix(t['--ty-background-card'], t['--ty-background-base'], so))
+    p2 = cr(t['--ty-text-secondary'], t['--ty-background-base'])
+    p3 = max(cr(t['--ty-theme-primary'], '#101426'), cr(t['--ty-theme-primary'], '#ffffff'))
+    print('contrast primary %.2f  secondary %.2f  button %.2f' % (p1, p2, p3))
+    if p1 < 7: errs.append('主字对比度 < 7.0')
+    if p2 < 4.5: errs.append('次字对比度 < 4.5')
+    if p3 < 4.5: errs.append('强调色按钮对比度 < 4.5')
+print('\\n'.join('ERROR: ' + e for e in errs) if errs else 'ALL CHECKS PASSED')
+\`\`\`
+
+3) 汇报格式：
+- \`.qwskin.zip\` 的完整路径与大小；
+- 包内文件清单（文件名、像素尺寸、体积）；
+- 核心色板（每个 token 的 hex）与自检脚本输出的三项对比度；
+- 选用的 \`intro.style\`，以及 \`focus\` 等坐标是怎么从图里量出来的。
+
+导入方法：千问里按 \`⌘⇧K\`（Windows：\`Ctrl+Shift+K\`）→「皮肤方案」→「自定义与外部皮肤包（DIY）」，把 \`.qwskin.zip\` 拖进去或点「导入皮肤包」，预览后启用；B 方案点「粘贴 JSON」，**只粘贴 \`\`\`json 代码块本身**。
 
 ---
 本次我想要的千问皮肤主题 / 角色设定 / 本地参考图：

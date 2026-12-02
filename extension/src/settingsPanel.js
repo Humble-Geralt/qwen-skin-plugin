@@ -2579,7 +2579,7 @@
     const contrastPass = inspected.contrast && inspected.contrast.passed;
     const contrastBadge = contrastPass
       ? `<span class="qw-import-badge is-pass">${ICONS.check}<span>WCAG 对比度达标 (${inspected.contrast.primary}:1)</span></span>`
-      : `<span class="qw-import-badge is-warn">${ICONS.warn}<span>${(inspected.contrast && inspected.contrast.warnings && inspected.contrast.warnings.length) || 1} 项对比度偏低</span></span>`;
+      : `<span class="qw-import-badge is-warn">${ICONS.warn}<span>${((inspected.contrast && inspected.contrast.warnings) || []).filter(w => /对比度/.test(w)).length || 1} 项对比度偏低</span></span>`;
 
     const thumbHtml = inspected.previewWallpaperUrl
       ? `<div class="qw-import-thumb" style="background:${escapeHtml(sw.background || '#0e1224')};"><img src="${escapeHtml(inspected.previewWallpaperUrl)}" alt="" /></div>`
