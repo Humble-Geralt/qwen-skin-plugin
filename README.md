@@ -9,7 +9,7 @@
   一句口令丢给千问即可零侵入安装，自带<strong>「终帧即壁纸」全屏开场</strong>与<strong>独立设置中心</strong>，不改动千问本体文件。
 </p>
 
-https://github.com/user-attachments/assets/da9a4912-3258-450d-ad55-fd3769a01be1
+https://github.com/user-attachments/assets/94430513-edfe-47cb-a3a2-5a93f6d70643
 
 <p align="center"><sub>▲ 开场预览（1080p · 27 秒 · 有配乐，点开声音更好）｜ 仓库内同款文件：<a href="./assets/readme/qianwen-intro-1080p.mp4"><code>assets/readme/qianwen-intro-1080p.mp4</code></a></sub></p>
 
