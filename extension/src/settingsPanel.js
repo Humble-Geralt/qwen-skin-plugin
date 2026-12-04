@@ -18,6 +18,9 @@
       ? 'cmd /c "%USERPROFILE%\\.qianwen-skins\\uninstall-qianwen-skin.bat"'
       : 'bash ~/.qianwen-skins/uninstall-qianwen-skin.sh';
 
+  // 作者头像（完整原图等比缩小为 192×128 内联，避免外链在 qianwen.com 被 CSP / 混合内容拦截）
+  const AUTHOR_AVATAR = 'data:image/jpeg;base64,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';
+
   const FALLBACK_ACCENTS = ['#e5b969', '#7ba3ff', '#9c8cff', '#5cd6d0', '#f4a27e'];
 
   const ICONS = {
@@ -42,7 +45,15 @@
     trash: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 5.8h11.6M8.2 5.8V4.3c0-.5.4-.8.9-.8h1.8c.5 0 .9.3.9.8v1.5M6.2 5.8l.7 9.6c.1.7.6 1.2 1.3 1.2h3.6c.7 0 1.2-.5 1.3-1.2l.7-9.6"/></svg>',
     pack: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2.8 6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4L10 2.8Z"/><path d="m3.5 6.4 6.5 3.6 6.5-3.6M10 10v7.2"/></svg>',
     warn: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17 15.8H3L10 3.4Z"/><path d="M10 8.2v3.6M10 13.9h.01"/></svg>',
-    image: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.2" r="1.2"/><path d="m17 13.2-3.6-3.4-4.2 4-2.2-2L3 15"/></svg>'
+    image: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.2" r="1.2"/><path d="m17 13.2-3.6-3.4-4.2 4-2.2-2L3 15"/></svg>',
+    about: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 8.3A6.4 6.4 0 0 0 4.3 6.6"/><path d="M4 3.6v3.2h3.2"/><path d="M3.8 11.7a6.4 6.4 0 0 0 11.9 1.7"/><path d="M16 16.4v-3.2h-3.2"/><path d="M10 7.6v3l1.9 1.2"/></svg>',
+    refresh: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15.8 8.2A6.2 6.2 0 0 0 4.6 6.4"/><path d="M4.3 3.4v3.3h3.3"/><path d="M4.2 11.8a6.2 6.2 0 0 0 11.2 1.8"/><path d="M15.7 16.6v-3.3h-3.3"/></svg>',
+    external: '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5H5.2A1.7 1.7 0 0 0 3.5 6.2v8.6a1.7 1.7 0 0 0 1.7 1.7h8.6a1.7 1.7 0 0 0 1.7-1.7V12"/><path d="M11.5 3.5h5v5M16.5 3.5 9.5 10.5"/></svg>',
+    agent: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="13" height="10" rx="3"/><path d="M10 6V3.5M7.6 10.4v1.2M12.4 10.4v1.2M1.8 10.5v2M18.2 10.5v2"/></svg>',
+    github: '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>',
+    bilibili: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.574 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.996 2.262-1.52 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373Z"/></svg>',
+    douyin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>',
+    xiaohongshu: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M22.405 9.879c.002.016.01.02.07.019h.725a.797.797 0 0 0 .78-.972.794.794 0 0 0-.884-.618.795.795 0 0 0-.692.794c0 .101-.002.666.001.777zm-11.509 4.808c-.203.001-1.353.004-1.685.003a2.528 2.528 0 0 1-.766-.126.025.025 0 0 0-.03.014L7.7 16.127a.025.025 0 0 0 .01.032c.111.06.336.124.495.124.66.01 1.32.002 1.981 0 .01 0 .02-.006.023-.015l.712-1.545a.025.025 0 0 0-.024-.036zM.477 9.91c-.071 0-.076.002-.076.01a.834.834 0 0 0-.01.08c-.027.397-.038.495-.234 3.06-.012.24-.034.389-.135.607-.026.057-.033.042.003.112.046.092.681 1.523.787 1.74.008.015.011.02.017.02.008 0 .033-.026.047-.044.147-.187.268-.391.371-.606.306-.635.44-1.325.486-1.706.014-.11.021-.22.03-.33l.204-2.616.022-.293c.003-.029 0-.033-.03-.034zm7.203 3.757a1.427 1.427 0 0 1-.135-.607c-.004-.084-.031-.39-.235-3.06a.443.443 0 0 0-.01-.082c-.004-.011-.052-.008-.076-.008h-1.48c-.03.001-.034.005-.03.034l.021.293c.076.982.153 1.964.233 2.946.05.4.186 1.085.487 1.706.103.215.223.419.37.606.015.018.037.051.048.049.02-.003.742-1.642.804-1.765.036-.07.03-.055.003-.112zm3.861-.913h-.872a.126.126 0 0 1-.116-.178l1.178-2.625a.025.025 0 0 0-.023-.035l-1.318-.003a.148.148 0 0 1-.135-.21l.876-1.954a.025.025 0 0 0-.023-.035h-1.56c-.01 0-.02.006-.024.015l-.926 2.068c-.085.169-.314.634-.399.938a.534.534 0 0 0-.02.191.46.46 0 0 0 .23.378.981.981 0 0 0 .46.119h.59c.041 0-.688 1.482-.834 1.972a.53.53 0 0 0-.023.172.465.465 0 0 0 .23.398c.15.092.342.12.475.12l1.66-.001c.01 0 .02-.006.023-.015l.575-1.28a.025.025 0 0 0-.024-.035zm-6.93-4.937H3.1a.032.032 0 0 0-.034.033c0 1.048-.01 2.795-.01 6.829 0 .288-.269.262-.28.262h-.74c-.04.001-.044.004-.04.047.001.037.465 1.064.555 1.263.01.02.03.033.051.033.157.003.767.009.938-.014.153-.02.3-.06.438-.132.3-.156.49-.419.595-.765.052-.172.075-.353.075-.533.002-2.33 0-4.66-.007-6.991a.032.032 0 0 0-.032-.032zm11.784 6.896c0-.014-.01-.021-.024-.022h-1.465c-.048-.001-.049-.002-.05-.049v-4.66c0-.072-.005-.07.07-.07h.863c.08 0 .075.004.075-.074V8.393c0-.082.006-.076-.08-.076h-3.5c-.064 0-.075-.006-.075.073v1.445c0 .083-.006.077.08.077h.854c.075 0 .07-.004.07.07v4.624c0 .095.008.084-.085.084-.37 0-1.11-.002-1.304 0-.048.001-.06.03-.06.03l-.697 1.519s-.014.025-.008.036c.006.01.013.008.058.008 1.748.003 3.495.002 5.243.002.03-.001.034-.006.035-.033v-1.539zm4.177-3.43c0 .013-.007.023-.02.024-.346.006-.692.004-1.037.004-.014-.002-.022-.01-.022-.024-.005-.434-.007-.869-.01-1.303 0-.072-.006-.071.07-.07l.733-.003c.041 0 .081.002.12.015.093.025.16.107.165.204.006.431.002 1.153.001 1.153zm2.67.244a1.953 1.953 0 0 0-.883-.222h-.18c-.04-.001-.04-.003-.042-.04V10.21c0-.132-.007-.263-.025-.394a1.823 1.823 0 0 0-.153-.53 1.533 1.533 0 0 0-.677-.71 2.167 2.167 0 0 0-1-.258c-.153-.003-.567 0-.72 0-.07 0-.068.004-.068-.065V7.76c0-.031-.01-.041-.046-.039H17.93s-.016 0-.023.007c-.006.006-.008.012-.008.023v.546c-.008.036-.057.015-.082.022h-.95c-.022.002-.028.008-.03.032v1.481c0 .09-.004.082.082.082h.913c.082 0 .072.128.072.128V11.19s.003.117-.06.117h-1.482c-.068 0-.06.082-.06.082v1.445s-.01.068.064.068h1.457c.082 0 .076-.006.076.079v3.225c0 .088-.007.081.082.081h1.43c.09 0 .082.007.082-.08v-3.27c0-.029.006-.035.033-.035l2.323-.003c.098 0 .191.02.28.061a.46.46 0 0 1 .274.407c.008.395.003.79.003 1.185 0 .259-.107.367-.33.367h-1.218c-.023.002-.029.008-.028.033.184.437.374.871.57 1.303a.045.045 0 0 0 .04.026c.17.005.34.002.51.003.15-.002.517.004.666-.01a2.03 2.03 0 0 0 .408-.075c.59-.18.975-.698.976-1.313v-1.981c0-.128-.01-.254-.034-.38 0 .078-.029-.641-.724-.998z"/></svg>'
   };
 
   function escapeHtml(str) {
@@ -1873,6 +1884,326 @@
       transform: translateX(-50%) translateY(0);
     }
 
+
+    /* ================= Tab 5: Update & About ================= */
+    [hidden] {
+      display: none !important;
+    }
+
+    .qw-tab-dot {
+      margin-left: auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--danger);
+      box-shadow: 0 0 0 3px rgba(242, 123, 134, 0.18);
+    }
+
+    .qw-update-card {
+      position: relative;
+    }
+
+    .qw-update-main {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px;
+    }
+
+    .qw-update-mark {
+      width: 42px;
+      height: 42px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: var(--gold-bright);
+      background: linear-gradient(145deg, rgba(229, 185, 105, 0.22), rgba(229, 185, 105, 0.06));
+      border: 1px solid rgba(229, 185, 105, 0.3);
+    }
+
+    .qw-update-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .qw-update-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .qw-update-title strong {
+      font-size: 14px;
+      font-weight: 650;
+      color: var(--text-1);
+    }
+
+    .qw-ver-pill {
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(196, 206, 232, 0.14);
+    }
+
+    .qw-update-status {
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.45;
+    }
+
+    .qw-update-card[data-phase="available"] .qw-update-status {
+      color: var(--gold-bright);
+      font-weight: 600;
+    }
+
+    .qw-update-card[data-phase="uptodate"] .qw-update-status,
+    .qw-update-card[data-phase="done"] .qw-update-status {
+      color: var(--ok);
+    }
+
+    .qw-update-card[data-phase="error"] .qw-update-status {
+      color: var(--danger);
+    }
+
+    .qw-update-remote {
+      font-size: 11.5px;
+      color: var(--text-3);
+      line-height: 1.45;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .qw-update-remote code {
+      font-family: var(--mono);
+      color: var(--text-2);
+    }
+
+    .qw-update-btn {
+      flex: 0 0 auto;
+    }
+
+    .qw-update-btn[disabled] {
+      cursor: progress;
+      opacity: 0.72;
+      transform: none;
+    }
+
+    .qw-update-card.is-busy .qw-update-btn svg {
+      animation: qwSpin 1s linear infinite;
+    }
+
+    @keyframes qwSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .qw-update-progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+
+    .qw-update-card.is-busy .qw-update-progress {
+      opacity: 1;
+    }
+
+    .qw-update-progress i {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 36%;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+      animation: qwSweep 1.3s ease-in-out infinite;
+    }
+
+    @keyframes qwSweep {
+      from { left: -36%; }
+      to { left: 100%; }
+    }
+
+    .qw-update-fail {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 16px 16px;
+      border-top: 1px solid rgba(242, 123, 134, 0.2);
+      background: rgba(242, 123, 134, 0.05);
+    }
+
+    .qw-update-fail-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: #ffb0b8;
+      font-size: 13px;
+    }
+
+    .qw-update-fail-reason {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-2);
+      word-break: break-word;
+    }
+
+    .qw-update-fail-hint {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-3);
+    }
+
+    .qw-update-prompt {
+      min-height: 150px;
+      resize: vertical;
+    }
+
+    .qw-update-fail-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .qw-update-agent-row {
+      margin-top: 10px;
+    }
+
+    .qw-author-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 16px 12px;
+    }
+
+    .qw-author-head .qw-row-copy {
+      flex: 1 1 auto;
+    }
+
+    .qw-author-avatar {
+      width: 63px;
+      height: 42px;
+      flex: 0 0 auto;
+      display: block;
+      border-radius: 10px;
+      object-fit: contain;
+      border: 2px solid rgba(229, 185, 105, 0.55);
+      box-shadow: 0 6px 18px rgba(229, 185, 105, 0.28);
+    }
+
+    .qw-social-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 0 16px 14px;
+    }
+
+    .qw-social {
+      --brand: #e6ecff;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid rgba(196, 206, 232, 0.12);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text-1);
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      min-width: 0;
+      transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
+    }
+
+    .qw-social[data-brand="bilibili"] { --brand: #fb7299; }
+    .qw-social[data-brand="douyin"] { --brand: #25f4ee; }
+    .qw-social[data-brand="xiaohongshu"] { --brand: #ff2442; }
+
+    .qw-social:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: color-mix(in srgb, var(--brand) 45%, transparent);
+    }
+
+    .qw-social:active {
+      transform: scale(0.98);
+    }
+
+    .qw-social-icon {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 14%, transparent);
+    }
+
+    .qw-social-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .qw-social-copy strong {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .qw-social-copy small {
+      font-size: 11.5px;
+      color: var(--text-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .qw-social-go {
+      display: inline-flex;
+      color: var(--text-3);
+      flex: 0 0 auto;
+    }
+
+    .qw-social:hover .qw-social-go {
+      color: var(--brand);
+    }
+
+    .qw-author-foot {
+      padding: 10px 16px 12px;
+      border-top: 1px solid rgba(196, 206, 232, 0.08);
+    }
+
+    .qw-link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0;
+      border: none;
+      background: none;
+      font-family: inherit;
+      font-size: 12px;
+      color: var(--text-3);
+      cursor: pointer;
+    }
+
+    .qw-link-btn:hover {
+      color: var(--gold-bright);
+    }
+
     @media (max-width: 720px) {
       .qw-body {
         grid-template-columns: 1fr;
@@ -1904,11 +2235,14 @@
       .qw-skin-grid,
       .qw-slider-grid,
       .qw-contrast-grid,
-      .qw-arch-grid {
+      .qw-arch-grid,
+      .qw-social-grid {
         grid-template-columns: 1fr;
       }
 
-      .qw-intro-hero {
+      .qw-intro-hero,
+      .qw-update-main,
+      .qw-author-head {
         flex-direction: column;
         align-items: flex-start;
       }
@@ -1968,6 +2302,11 @@
               <button type="button" class="qw-tab-btn" data-tab="safety">
                 <span class="qw-tab-icon">${ICONS.safety}</span>
                 <span>兼容与安全</span>
+              </button>
+              <button type="button" class="qw-tab-btn" data-tab="about">
+                <span class="qw-tab-icon">${ICONS.about}</span>
+                <span>更新与关于</span>
+                <i class="qw-tab-dot" data-role="update-dot" aria-label="有可用更新" hidden></i>
               </button>
 
               <div class="qw-side-foot">
@@ -2413,6 +2752,107 @@
                   </div>
                 </div>
               </section>
+
+              <!-- TAB 5: 更新与关于 -->
+              <section class="qw-tab-pane" data-pane="about" aria-label="更新与关于">
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">在线更新</span>
+                    <span class="qw-sec-sub">从 GitHub 拉取最新版本并自动重新安装</span>
+                  </div>
+                  <div class="qw-card qw-update-card" data-role="update-card" data-phase="idle">
+                    <div class="qw-update-main">
+                      <div class="qw-update-mark" aria-hidden="true">${ICONS.emblem}</div>
+                      <div class="qw-update-copy">
+                        <div class="qw-update-title">
+                          <strong>千问皮肤工坊</strong>
+                          <span class="qw-ver-pill" data-role="update-local">—</span>
+                        </div>
+                        <div class="qw-update-status" data-role="update-status" role="status" aria-live="polite">尚未检查更新</div>
+                        <div class="qw-update-remote" data-role="update-remote" hidden></div>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-primary qw-btn-sm qw-update-btn" data-action="update-primary" data-role="update-primary">
+                        ${ICONS.refresh}
+                        <span>检查更新</span>
+                      </button>
+                    </div>
+                    <div class="qw-update-progress" data-role="update-progress" aria-hidden="true"><i></i></div>
+                    <div class="qw-update-fail" data-role="update-fail" hidden>
+                      <div class="qw-update-fail-head">${ICONS.warn}<strong>自动更新没有完成</strong></div>
+                      <p class="qw-update-fail-reason" data-role="update-fail-reason"></p>
+                      <p class="qw-update-fail-hint">把下面这段提示词复制给千问工作助理、Claude Code、Codex 等任意 AI Agent，它会按步骤帮你完成更新。</p>
+                      <textarea class="qw-paste-textarea qw-update-prompt" data-role="update-prompt" readonly spellcheck="false" aria-label="Agent 更新提示词"></textarea>
+                      <div class="qw-update-fail-foot">
+                        <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="update-retry">
+                          ${ICONS.refresh}
+                          <span>重试</span>
+                        </button>
+                        <button type="button" class="qw-btn qw-btn-primary qw-btn-sm" data-action="copy-update-prompt">
+                          ${ICONS.copy}
+                          <span>复制更新提示词</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="qw-card qw-kbd-list qw-update-agent-row">
+                    <div class="qw-kbd-row">
+                      <div class="qw-row-copy">
+                        <strong>交给 AI Agent 更新</strong>
+                        <small>不方便在这里更新时，复制提示词发给千问工作助理、Claude Code、Codex 等 Agent，它会拉取最新代码、重新安装并核验</small>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-ghost qw-btn-sm" data-action="copy-update-prompt">
+                        ${ICONS.agent}
+                        <span>复制提示词</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qw-sec">
+                  <div class="qw-sec-head">
+                    <span class="qw-sec-title">关于作者</span>
+                    <span class="qw-sec-sub">欢迎关注、Star 与反馈</span>
+                  </div>
+                  <div class="qw-card qw-author-card">
+                    <div class="qw-author-head">
+                      <img class="qw-author-avatar" src="${AUTHOR_AVATAR}" alt="程序员阿江-Relakkes 的头像" width="63" height="42" />
+                      <div class="qw-row-copy">
+                        <strong>程序员阿江-Relakkes</strong>
+                        <small>千问皮肤工坊作者 · 开源项目 qwen-skin-plugin</small>
+                      </div>
+                      <button type="button" class="qw-btn qw-btn-gold-outline qw-btn-sm" data-href="https://github.com/NanmiCoder/qwen-skin-plugin" title="在 GitHub 上查看项目">
+                        ${ICONS.github}
+                        <span>项目主页</span>
+                      </button>
+                    </div>
+                    <div class="qw-social-grid">
+                      <button type="button" class="qw-social" data-brand="github" data-href="https://github.com/NanmiCoder">
+                        <span class="qw-social-icon">${ICONS.github}</span>
+                        <span class="qw-social-copy"><strong>GitHub</strong><small>NanmiCoder</small></span>
+                        <span class="qw-social-go">${ICONS.external}</span>
+                      </button>
+                      <button type="button" class="qw-social" data-brand="bilibili" data-href="https://space.bilibili.com/434377496">
+                        <span class="qw-social-icon">${ICONS.bilibili}</span>
+                        <span class="qw-social-copy"><strong>哔哩哔哩</strong><small>程序员阿江-Relakkes</small></span>
+                        <span class="qw-social-go">${ICONS.external}</span>
+                      </button>
+                      <button type="button" class="qw-social" data-brand="douyin" data-href="https://www.douyin.com/user/MS4wLjABAAAATJPY7LAlaa5X-c8uNdWkvz0jUGgpw4eeXIwu_8BhvqE">
+                        <span class="qw-social-icon">${ICONS.douyin}</span>
+                        <span class="qw-social-copy"><strong>抖音</strong><small>程序员阿江-Relakkes</small></span>
+                        <span class="qw-social-go">${ICONS.external}</span>
+                      </button>
+                      <button type="button" class="qw-social" data-brand="xiaohongshu" data-href="https://www.xiaohongshu.com/user/profile/5f58bd990000000001003753">
+                        <span class="qw-social-icon">${ICONS.xiaohongshu}</span>
+                        <span class="qw-social-copy"><strong>小红书</strong><small>程序员阿江-Relakkes</small></span>
+                        <span class="qw-social-go">${ICONS.external}</span>
+                      </button>
+                    </div>
+                    <div class="qw-author-foot">
+                      <button type="button" class="qw-link-btn" data-href="https://github.com/NanmiCoder/qwen-skin-plugin/issues">问题反馈（GitHub Issues）${ICONS.external}</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
             </main>
           </div>
 
@@ -2466,6 +2906,9 @@
   let pendingDeleteTimer = null;
   let pendingPurgeConfirm = false;
   let pendingPurgeTimer = null;
+  let unsubscribeUpdater = null;
+
+  const getUpdater = () => globalThis.__QWEN_SKIN_UPDATER__ || null;
 
   const refs = {};
 
@@ -2680,6 +3123,100 @@
     }
   }
 
+  function shortSha(sha) {
+    return String(sha || '').slice(0, 7);
+  }
+
+  function formatVersionLabel(v) {
+    if (!v) return '';
+    return [v.version ? `v${v.version}` : '', shortSha(v.commit || v.sha)].filter(Boolean).join(' · ');
+  }
+
+  function formatShortTime(ts) {
+    const d = new Date(typeof ts === 'number' ? ts : String(ts || ''));
+    if (isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  const UPDATE_PHASE_TEXT = {
+    waiting: '正在唤起后台换肤守护…',
+    checking: '正在连接 GitHub 检查最新版本…',
+    downloading: '正在下载最新代码…',
+    installing: '正在重新安装皮肤运行时…'
+  };
+
+  function renderUpdate(state) {
+    const updater = getUpdater();
+    if (!shadowRoot || !refs.updateCard || !updater) return;
+    const s = state || updater.getState();
+    const st = s.status;
+    const phase = st ? st.phase : 'idle';
+    const build = s.build || {};
+
+    refs.updateCard.setAttribute('data-phase', phase);
+    refs.updateCard.classList.toggle('is-busy', !!s.busy);
+    refs.updateLocal.textContent = formatVersionLabel(build) || '版本未知';
+
+    let statusText = '尚未检查更新';
+    if (UPDATE_PHASE_TEXT[phase]) {
+      statusText = UPDATE_PHASE_TEXT[phase];
+      if (phase === 'downloading' && st.downloadedBytes > 0) {
+        statusText = `正在下载更新包… 已下载 ${(st.downloadedBytes / 1048576).toFixed(1)} MB`;
+      }
+    }
+    else if (phase === 'uptodate') {
+      const when = formatShortTime(st.at);
+      statusText = `${st.applied ? '已更新到最新版本' : '已是最新版本'}${when ? `（${when} 检查）` : ''}`;
+    } else if (phase === 'available') {
+      const rv = st.remote && st.remote.version;
+      statusText = `发现新版本${rv && rv !== build.version ? ` v${rv}` : ''}，可以一键更新`;
+    } else if (phase === 'done') {
+      statusText = '更新完成！点击「立即生效」重新载入千问页面（对话不会丢失）';
+    } else if (phase === 'error') {
+      statusText = st.action === 'apply' ? '自动更新失败' : '检查更新失败';
+    }
+    refs.updateStatus.textContent = statusText;
+
+    const remote = st && st.remote;
+    if (remote && (remote.version || remote.sha) && phase !== 'idle') {
+      const bits = [`最新 <code>${escapeHtml(formatVersionLabel(remote))}</code>`];
+      if (remote.date) bits.push(escapeHtml(formatShortTime(remote.date)));
+      if (remote.message) bits.push(escapeHtml(remote.message));
+      refs.updateRemote.innerHTML = bits.join(' · ');
+      refs.updateRemote.title = remote.message || '';
+      refs.updateRemote.hidden = false;
+    } else {
+      refs.updateRemote.hidden = true;
+    }
+
+    let mode = 'check';
+    let label = '检查更新';
+    if (s.busy) {
+      mode = 'busy';
+      label = st && st.action === 'apply' ? '更新中…' : '检查中…';
+    } else if (phase === 'available') {
+      mode = 'apply';
+      label = '立即更新';
+    } else if (phase === 'done') {
+      mode = 'reload';
+      label = '立即生效';
+    }
+    refs.updatePrimary.setAttribute('data-mode', mode);
+    refs.updatePrimary.disabled = mode === 'busy';
+    const labelEl = refs.updatePrimary.querySelector('span');
+    if (labelEl) labelEl.textContent = label;
+
+    const failed = phase === 'error';
+    refs.updateFail.hidden = !failed;
+    if (failed) {
+      refs.updateFailReason.textContent = st.error || '未知错误';
+      const prompt = updater.buildAgentPrompt(s);
+      if (refs.updatePrompt.value !== prompt) refs.updatePrompt.value = prompt;
+    }
+    if (refs.updateDot) refs.updateDot.hidden = phase !== 'available' && phase !== 'done';
+  }
+
   function setActiveTab(tabId) {
     activeTab = tabId;
     if (!shadowRoot) return;
@@ -2696,6 +3233,7 @@
       pane.classList.toggle('is-active', pane.getAttribute('data-pane') === tabId);
     }
     if (refs.content) refs.content.scrollTop = 0;
+    if (tabId === 'about') renderUpdate();
   }
 
   function buildSkinCardHtml(skin, index) {
@@ -3004,6 +3542,20 @@
         return;
       }
 
+      // External links (author / project): Qianwen opens them in its own browser window
+      const linkBtn = target.closest('[data-href]');
+      if (linkBtn) {
+        const href = linkBtn.getAttribute('data-href') || '';
+        if (/^https:\/\//.test(href)) {
+          let opened = null;
+          try { opened = window.open(href, '_blank'); } catch (_) {}
+          if (!opened) {
+            copyTextFallback(href).then(() => showToast(`已复制链接：${href}`));
+          }
+        }
+        return;
+      }
+
       // Action buttons
       const actionBtn = target.closest('[data-action]');
       if (actionBtn) {
@@ -3201,6 +3753,29 @@
               showToast('已关闭皮肤并回退至原版千问');
             });
           }
+          return;
+        }
+        if (action === 'update-primary' || action === 'update-retry') {
+          const updater = getUpdater();
+          if (!updater) return;
+          const cur = updater.getState();
+          const mode = action === 'update-retry'
+            ? (cur.status && cur.status.action === 'apply' ? 'apply' : 'check')
+            : (refs.updatePrimary && refs.updatePrimary.getAttribute('data-mode')) || 'check';
+          if (mode === 'busy') return;
+          if (mode === 'reload') {
+            updater.reloadToApply();
+            return;
+          }
+          renderUpdate(mode === 'apply' ? updater.apply() : updater.check());
+          return;
+        }
+        if (action === 'copy-update-prompt') {
+          const updater = getUpdater();
+          if (!updater) return;
+          copyTextFallback(updater.buildAgentPrompt(updater.getState())).then(() => {
+            showToast('已复制更新提示词，发给千问工作助理 / Claude Code / Codex 等任意 Agent 即可完成更新');
+          });
           return;
         }
         if (action === 'copy-uninstall-cmd') {
@@ -3484,6 +4059,15 @@
     refs.accentSwatches = shadowRoot.querySelector('[data-role="accent-swatches"]');
     refs.mascotOpacityRow = shadowRoot.querySelector('[data-role="mascot-opacity-row"]');
     refs.toast = shadowRoot.querySelector('[data-role="toast"]');
+    refs.updateCard = shadowRoot.querySelector('[data-role="update-card"]');
+    refs.updateLocal = shadowRoot.querySelector('[data-role="update-local"]');
+    refs.updateStatus = shadowRoot.querySelector('[data-role="update-status"]');
+    refs.updateRemote = shadowRoot.querySelector('[data-role="update-remote"]');
+    refs.updatePrimary = shadowRoot.querySelector('[data-role="update-primary"]');
+    refs.updateFail = shadowRoot.querySelector('[data-role="update-fail"]');
+    refs.updateFailReason = shadowRoot.querySelector('[data-role="update-fail-reason"]');
+    refs.updatePrompt = shadowRoot.querySelector('[data-role="update-prompt"]');
+    refs.updateDot = shadowRoot.querySelector('[data-role="update-dot"]');
 
     refs.checks = {
       enabled: shadowRoot.querySelector('input[data-control="enabled"]'),
@@ -3699,7 +4283,12 @@
         sync();
       });
     }
+    const updater = getUpdater();
+    if (updater && !unsubscribeUpdater) {
+      unsubscribeUpdater = updater.subscribe(state => renderUpdate(state));
+    }
     sync();
+    renderUpdate();
     return api;
   }
 

@@ -63,6 +63,7 @@ const RUNTIME_SCRIPTS = [
   'src/engines/introEngine.js',
   'src/engines/ambientEngine.js',
   'src/backdropLayer.js',
+  'src/updateClient.js',
   'src/settingsPanel.js',
   'src/settingsHook.js',
   'src/content.js'
@@ -614,6 +615,7 @@ export function buildInjectionBundle(extDir, assetBaseUrl = '') {
     `    globalThis.__QWEN_SKIN_CDP_MODE__ = true;`,
     `    globalThis.__QWEN_SKIN_ASSET_BASE__ = ${JSON.stringify(assetBaseUrl)};`,
     `    globalThis.__QWEN_SKIN_CATALOG__ = ${JSON.stringify(catalog)};`,
+    `    globalThis.__QWEN_SKIN_BUILD_INFO__ = ${JSON.stringify(readLocalBuildInfo(extDir))};`,
     `    const __QW_POOL__ = ${JSON.stringify(assetPool)};`,
     `    const __QW_IDX__ = ${JSON.stringify(keyToPoolIdx)};`,
     '    const __QW_URIS__ = Object.create(null);',
@@ -960,21 +962,37 @@ const FORCE_ENABLE_PRELUDE =
 // The user's skin on/off switch lives in the qianwen.com localStorage. Read it from Qianwen's hidden same-origin
 // desktop launcher page (never from the main chat WebContents, whose native signing refuses to work while any
 // DevTools session is attached), and persist it so the autostart watcher stays idle after the user switched it off.
-async function syncUserSwitchFromSideTarget(targets) {
+// The same channel carries the settings panel's uninstall / online-update requests and the update status replies.
+// Returns { uninstall, updateRequest, reachable }.
+async function syncUserSwitchFromSideTarget(targets, outgoingUpdateStatus = null) {
+  const out = { uninstall: false, updateRequest: null, reachable: false };
   const side = (targets || []).find(t => /^https:\/\/[^/]*qianwen\.com\/desktop-pages\//i.test(String(t.url || '')) && t.webSocketDebuggerUrl);
-  if (!side) return;
+  if (!side) return out;
   let cli = null;
   try {
     cli = await openCdpClient(side.webSocketDebuggerUrl);
+    const statusWrite = outgoingUpdateStatus
+      ? `localStorage.setItem(${JSON.stringify(UPDATE_STATUS_KEY)}, ${JSON.stringify(JSON.stringify(outgoingUpdateStatus))});`
+      : '';
     const res = await cli.send('Runtime.evaluate', {
-      expression: 'JSON.stringify([localStorage.getItem("qw-skin-settings-v1"), localStorage.getItem("qw-skin-uninstall-request-v1")])',
+      expression: `(() => { ${statusWrite} return JSON.stringify([localStorage.getItem("qw-skin-settings-v1"), localStorage.getItem("qw-skin-uninstall-request-v1"), localStorage.getItem(${JSON.stringify(UPDATE_REQUEST_KEY)})]); })()`,
       returnByValue: true
     }, 2000);
-    const [raw, uninstallAt] = JSON.parse((res && res.result && res.result.value) || '[]');
+    out.reachable = true;
+    const [raw, uninstallAt, updateReq] = JSON.parse((res && res.result && res.result.value) || '[]');
     if (uninstallAt) {
       // 设置中心「彻底卸载」: consume the request first (a later re-install must not uninstall itself), then wipe
       await cli.send('Runtime.evaluate', { expression: 'localStorage.removeItem("qw-skin-uninstall-request-v1")' }, 2000).catch(() => {});
-      if (Date.now() - Number(uninstallAt) < 10 * 60 * 1000) return 'uninstall';
+      if (Date.now() - Number(uninstallAt) < 10 * 60 * 1000) out.uninstall = true;
+    }
+    if (updateReq) {
+      await cli.send('Runtime.evaluate', { expression: `localStorage.removeItem(${JSON.stringify(UPDATE_REQUEST_KEY)})` }, 2000).catch(() => {});
+      try {
+        const req = JSON.parse(updateReq);
+        if (req && req.id && (req.action === 'check' || req.action === 'apply') && Date.now() - Number(req.at || 0) < 10 * 60 * 1000) {
+          out.updateRequest = { id: String(req.id).slice(0, 64), action: req.action };
+        }
+      } catch (_) {}
     }
     if (typeof raw === 'string' && raw) {
       const st = JSON.parse(raw);
@@ -984,6 +1002,7 @@ async function syncUserSwitchFromSideTarget(targets) {
   } finally {
     if (cli) { try { cli.close(); } catch (_) {} }
   }
+  return out;
 }
 
 function isPageReadyForStatus(p) {
@@ -1129,6 +1148,441 @@ function releasePidFile() {
     }
   } catch (_) {}
 }
+
+/* ---------------- Online Update (settings panel → daemon) ---------------- */
+//
+// The settings panel cannot touch files, so "检查更新 / 立即更新" travels the same hidden same-origin channel as
+// 「彻底卸载」: the panel writes qw-skin-update-request-v1 into the qianwen.com localStorage, the resident daemon reads
+// it through the desktop-pages side target, does the work in Node (GitHub check → git pull, or zip download when git
+// is missing / fails → re-run scripts/install.mjs), and writes every phase back as qw-skin-update-status-v1. Any
+// failure is surfaced in the panel together with a ready-to-copy prompt for an AI agent to finish the update.
+
+export const UPDATE_REPO_SLUG = 'NanmiCoder/qwen-skin-plugin';
+const UPDATE_BRANCH = 'main';
+const UPDATE_REPO_URL = `https://github.com/${UPDATE_REPO_SLUG}`;
+const UPDATE_REQUEST_KEY = 'qw-skin-update-request-v1';
+const UPDATE_STATUS_KEY = 'qw-skin-update-status-v1';
+const INSTALL_INFO_FILE = path.join(SKIN_HOME, 'install-info.json');
+const UPDATE_CHECK_FILE = path.join(SKIN_HOME, 'update-check.json');
+const REPO_DIR = path.join(SKIN_HOME, 'repo');
+const UPDATE_AUTO_CHECK_MS = 12 * 60 * 60 * 1000;
+
+export function compareVersions(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split(/[.+-]/).map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split(/[.+-]/).map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+// local: { version, commit }  remote: { version, sha }
+export function decideUpdate(local, remote) {
+  if (!remote) return { available: false, reason: 'unknown' };
+  if (remote.version && local.version && compareVersions(remote.version, local.version) > 0) {
+    return { available: true, reason: 'version' };
+  }
+  if (remote.sha && local.commit && !remote.sha.startsWith(local.commit) && !local.commit.startsWith(remote.sha)) {
+    // A newer version number always wins; the same number with a different commit is a patch on main
+    if (!remote.version || !local.version || compareVersions(remote.version, local.version) >= 0) {
+      return { available: true, reason: 'commit' };
+    }
+  }
+  return { available: false, reason: 'latest' };
+}
+
+function readJsonFile(file) {
+  try {
+    const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return v && typeof v === 'object' ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function gitAvailable() {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore', timeout: 4000 });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function readRepoHead(dir) {
+  if (!fs.existsSync(path.join(dir, '.git'))) return '';
+  try {
+    return execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }).trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+export function readLocalBuildInfo(extDir) {
+  const manifest = readJsonFile(path.join(extDir, 'manifest.json')) || {};
+  const info = readJsonFile(INSTALL_INFO_FILE) || {};
+  const commit = String(info.commit || '') || readRepoHead(REPO_DIR);
+  return {
+    version: String(manifest.version || ''),
+    commit,
+    source: info.source || (fs.existsSync(path.join(REPO_DIR, '.git')) ? 'git' : fs.existsSync(REPO_DIR) ? 'zip' : 'local'),
+    installedAt: info.installedAt || ''
+  };
+}
+
+// Online update runs inside a daemon started by launchd / HKCU Run, which has no proxy env vars, and Node's fetch
+// ignores proxies anyway. Most users reach GitHub through a system proxy (Clash etc.), so resolve it once and hand
+// it to curl / git child processes explicitly.
+let cachedProxyEnv = null;
+export function parseScutilProxy(out) {
+  const v = k => { const m = new RegExp(`^\\s*${k}\\s*:\\s*(\\S+)`, 'm').exec(out || ''); return m ? m[1] : ''; };
+  if (v('HTTPSEnable') === '1' && v('HTTPSProxy')) return `http://${v('HTTPSProxy')}:${v('HTTPSPort') || 80}`;
+  if (v('HTTPEnable') === '1' && v('HTTPProxy')) return `http://${v('HTTPProxy')}:${v('HTTPPort') || 80}`;
+  if (v('SOCKSEnable') === '1' && v('SOCKSProxy')) return `socks5h://${v('SOCKSProxy')}:${v('SOCKSPort') || 1080}`;
+  return '';
+}
+export function parseWinProxyServer(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (!s.includes('=')) return /^[a-z]+:\/\//i.test(s) ? s : `http://${s}`;
+  const parts = Object.fromEntries(s.split(';').map(x => x.split('=').map(y => y.trim())).filter(x => x.length === 2));
+  const hp = parts.https || parts.http;
+  if (hp) return /^[a-z]+:\/\//i.test(hp) ? hp : `http://${hp}`;
+  if (parts.socks) return `socks5h://${parts.socks}`;
+  return '';
+}
+function resolveProxyEnv() {
+  if (cachedProxyEnv) return cachedProxyEnv;
+  const e = process.env;
+  let proxy = e.https_proxy || e.HTTPS_PROXY || e.http_proxy || e.HTTP_PROXY || e.all_proxy || e.ALL_PROXY || '';
+  if (!proxy) {
+    try {
+      if (process.platform === 'darwin') {
+        proxy = parseScutilProxy(execFileSync('scutil', ['--proxy'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }));
+      } else if (process.platform === 'win32') {
+        const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+        const en = execFileSync('reg', ['query', key, '/v', 'ProxyEnable'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+        if (/ProxyEnable\s+REG_DWORD\s+0x1\b/i.test(en)) {
+          const srv = execFileSync('reg', ['query', key, '/v', 'ProxyServer'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+          const m = /ProxyServer\s+REG_SZ\s+(.+)$/im.exec(srv);
+          proxy = parseWinProxyServer(m && m[1]);
+        }
+      }
+    } catch (_) {}
+  }
+  cachedProxyEnv = proxy
+    ? { http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, no_proxy: '127.0.0.1,localhost', NO_PROXY: '127.0.0.1,localhost' }
+    : {};
+  return cachedProxyEnv;
+}
+
+let curlOk = null;
+function curlAvailable() {
+  if (curlOk === null) {
+    try {
+      execFileSync('curl', ['--version'], { stdio: 'ignore', timeout: 4000 });
+      curlOk = true;
+    } catch (_) {
+      curlOk = false;
+    }
+  }
+  return curlOk;
+}
+
+async function nodeFetch(url, ms, headers, toFile = '', onBytes = null) {
+  if (typeof fetch !== 'function') throw new Error('当前 Node.js 版本过低（缺少 fetch），请升级到 Node.js 18+');
+  const ctrl = new AbortController();
+  // The timer covers the whole body, not just the headers
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { headers, signal: ctrl.signal, redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!toFile) return await res.text();
+    const out = fs.createWriteStream(toFile);
+    let got = 0;
+    try {
+      for await (const chunk of res.body) {
+        got += chunk.length;
+        if (!out.write(chunk)) await new Promise(r => out.once('drain', r));
+        if (onBytes) onBytes(got);
+      }
+    } finally {
+      await new Promise(r => out.end(r));
+    }
+    return '';
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error(`请求超时（${Math.round(ms / 1000)}s）`);
+    throw err;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// GET a URL as text, or stream it into toFile (onBytes(n) reports progress). curl first: it honours the proxy env.
+async function httpGet(url, { timeoutMs = 15000, headers = {}, toFile = '', onBytes = null } = {}) {
+  const ua = { 'User-Agent': 'qwen-skin-plugin-updater', ...headers };
+  if (curlAvailable()) {
+    const args = ['-fsSL', '--connect-timeout', '15', '--max-time', String(Math.ceil(timeoutMs / 1000))];
+    // Abort a stalled transfer (< 1 KB/s for 45 s) instead of waiting for the hard limit
+    if (toFile) args.push('--speed-limit', '1024', '--speed-time', '45', '-o', toFile);
+    for (const [k, v] of Object.entries(ua)) args.push('-H', `${k}: ${v}`);
+    args.push(url);
+    let ticker = null;
+    if (toFile && onBytes) {
+      ticker = setInterval(() => {
+        try { onBytes(fs.statSync(toFile).size); } catch (_) {}
+      }, 1000);
+    }
+    const r = await runCmd('curl', args, { timeout: timeoutMs + 5000, env: resolveProxyEnv() });
+    if (ticker) clearInterval(ticker);
+    if (r.code === 0) return r.stdout;
+    const curlErr = tailText(r.stderr, 200) || `curl exit ${r.code}`;
+    // curl exit 22 = HTTP error status: the network path works, so don't retry the same URL without the proxy
+    if (r.code === 22) throw new Error(curlErr);
+    try {
+      return await nodeFetch(url, timeoutMs, ua, toFile, onBytes);
+    } catch (err) {
+      throw new Error(`${curlErr}；${err.message}`);
+    }
+  }
+  return nodeFetch(url, timeoutMs, ua, toFile, onBytes);
+}
+
+function runCmd(cmd, args, { cwd, timeout = 120000, env } = {}) {
+  return new Promise(resolve => {
+    let stdout = '';
+    let stderr = '';
+    let done = false;
+    let child;
+    try {
+      child = spawn(cmd, args, { cwd, env: env ? { ...process.env, ...env } : process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      resolve({ code: -1, stdout, stderr: String(err && err.message || err) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { child.kill('SIGKILL'); } catch (_) {}
+      resolve({ code: -1, stdout, stderr: `${stderr}\n命令超时（${Math.round(timeout / 1000)}s）: ${cmd} ${args.join(' ')}`.trim() });
+    }, timeout);
+    child.stdout.on('data', d => { stdout += d; });
+    child.stderr.on('data', d => { stderr += d; });
+    child.on('error', err => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code: -1, stdout, stderr: String(err && err.message || err) });
+    });
+    child.on('close', code => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+function tailText(s, n = 400) {
+  const t = String(s || '').trim();
+  return t.length > n ? '…' + t.slice(-n) : t;
+}
+
+async function fetchRemoteInfo() {
+  const errors = [];
+  let sha = '';
+  let date = '';
+  let message = '';
+  try {
+    const j = JSON.parse(await httpGet(`https://api.github.com/repos/${UPDATE_REPO_SLUG}/commits/${UPDATE_BRANCH}`, { timeoutMs: 15000, headers: { Accept: 'application/vnd.github+json' } }));
+    sha = String(j.sha || '');
+    date = String((j.commit && j.commit.committer && j.commit.committer.date) || '');
+    message = String((j.commit && j.commit.message) || '').split('\n')[0].slice(0, 160);
+  } catch (err) {
+    errors.push(`GitHub API: ${err.message}`);
+  }
+  if (!sha && gitAvailable()) {
+    // git honours the user's own proxy settings, which Node's fetch does not
+    const r = await runCmd('git', ['ls-remote', `${UPDATE_REPO_URL}.git`, `refs/heads/${UPDATE_BRANCH}`], { timeout: 25000, env: resolveProxyEnv() });
+    const m = /^([0-9a-f]{40})\s/m.exec(r.stdout || '');
+    if (m) sha = m[1];
+    else errors.push(`git ls-remote: ${tailText(r.stderr, 200) || `exit ${r.code}`}`);
+  }
+  let version = '';
+  try {
+    version = String(JSON.parse(await httpGet(`https://raw.githubusercontent.com/${UPDATE_REPO_SLUG}/${sha || UPDATE_BRANCH}/extension/manifest.json`, { timeoutMs: 15000 })).version || '');
+  } catch (err) {
+    errors.push(`manifest: ${err.message}`);
+  }
+  if (!sha && !version) {
+    throw new Error(`无法连接 GitHub 获取最新版本（${errors.join('；')}）`);
+  }
+  return { sha, version, date, message };
+}
+
+async function extractZip(zipFile, destDir) {
+  const attempts = [];
+  if (process.platform === 'win32') {
+    attempts.push(['tar', ['-xf', zipFile, '-C', destDir]]);
+    attempts.push(['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Expand-Archive -LiteralPath '${zipFile.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`]]);
+  } else {
+    if (process.platform === 'darwin') attempts.push(['ditto', ['-x', '-k', zipFile, destDir]]);
+    attempts.push(['unzip', ['-q', '-o', zipFile, '-d', destDir]]);
+    attempts.push(['tar', ['-xf', zipFile, '-C', destDir]]);
+  }
+  attempts.push(['python3', ['-m', 'zipfile', '-e', zipFile, destDir]]);
+  attempts.push(['python', ['-m', 'zipfile', '-e', zipFile, destDir]]);
+  const errs = [];
+  for (const [cmd, args] of attempts) {
+    const r = await runCmd(cmd, args, { timeout: 180000 });
+    if (r.code === 0) return;
+    errs.push(`${cmd}: ${tailText(r.stderr, 120) || `exit ${r.code}`}`);
+  }
+  throw new Error(`解压更新包失败（${errs.join('；')}）`);
+}
+
+function findRepoRoot(dir, depth = 0) {
+  if (fs.existsSync(path.join(dir, 'scripts', 'install.mjs')) && fs.existsSync(path.join(dir, 'extension', 'manifest.json'))) return dir;
+  if (depth > 2) return '';
+  for (const name of fs.readdirSync(dir)) {
+    const sub = path.join(dir, name);
+    try {
+      if (fs.statSync(sub).isDirectory()) {
+        const hit = findRepoRoot(sub, depth + 1);
+        if (hit) return hit;
+      }
+    } catch (_) {}
+  }
+  return '';
+}
+
+async function updateRepoViaGit() {
+  const r = await runCmd('git', ['-C', REPO_DIR, 'pull', '--ff-only', 'origin', UPDATE_BRANCH], { timeout: 240000, env: { ...resolveProxyEnv(), GIT_TERMINAL_PROMPT: '0' } });
+  if (r.code !== 0) throw new Error(`git pull 失败：${tailText(r.stderr || r.stdout, 300) || `exit ${r.code}`}`);
+  return readRepoHead(REPO_DIR);
+}
+
+async function updateRepoViaZip(remoteSha, onBytes) {
+  const work = path.join(SKIN_HOME, `update-tmp-${Date.now()}`);
+  const zipFile = path.join(work, 'repo.zip');
+  const unpack = path.join(work, 'unpacked');
+  fs.mkdirSync(unpack, { recursive: true });
+  try {
+    const ref = remoteSha || `refs/heads/${UPDATE_BRANCH}`;
+    await httpGet(`https://codeload.github.com/${UPDATE_REPO_SLUG}/zip/${ref}`, { timeoutMs: 8 * 60 * 1000, toFile: zipFile, onBytes });
+    await extractZip(zipFile, unpack);
+    const root = findRepoRoot(unpack);
+    if (!root) throw new Error('更新包结构异常：未找到 scripts/install.mjs');
+    // Swap atomically-ish: old repo aside, new one in, then drop the old one
+    const backup = path.join(SKIN_HOME, `repo.old-${Date.now()}`);
+    if (fs.existsSync(REPO_DIR)) fs.renameSync(REPO_DIR, backup);
+    try {
+      fs.renameSync(root, REPO_DIR);
+    } catch (err) {
+      if (fs.existsSync(backup) && !fs.existsSync(REPO_DIR)) fs.renameSync(backup, REPO_DIR);
+      throw err;
+    }
+    try { fs.rmSync(backup, { recursive: true, force: true }); } catch (_) {}
+    return remoteSha || '';
+  } finally {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+async function runUpdateInstaller(commit, source, extDir) {
+  const installer = path.join(REPO_DIR, 'scripts', 'install.mjs');
+  if (!fs.existsSync(installer)) throw new Error(`更新后的仓库缺少安装器: ${installer}`);
+  const args = [installer, '--json', '--no-clipboard'];
+  const defaultExt = path.join(SKIN_HOME, 'extension');
+  if (extDir && path.resolve(extDir) !== path.resolve(defaultExt) && path.resolve(extDir).startsWith(path.resolve(SKIN_HOME) + path.sep)) {
+    args.push('--target', extDir);
+  }
+  if (readUserState().autostart === false) args.push('--no-autostart');
+  const r = await runCmd(process.execPath, args, {
+    cwd: REPO_DIR,
+    timeout: 180000,
+    env: { QW_SKIN_INSTALL_COMMIT: commit || '', QW_SKIN_INSTALL_SOURCE: source }
+  });
+  let summary = null;
+  try {
+    const s = r.stdout || '';
+    summary = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1));
+  } catch (_) {}
+  if (r.code !== 0 || !summary || summary.ok !== true) {
+    throw new Error(`重新安装失败：${tailText(r.stderr || r.stdout, 300) || `exit ${r.code}`}`);
+  }
+  return summary;
+}
+
+// Full check (+ optional apply). onPhase(statusPatch) is called for every visible step.
+export async function performUpdate({ action, extDir, onPhase }) {
+  const local = readLocalBuildInfo(extDir);
+  const base = { local: { version: local.version, commit: local.commit, source: local.source } };
+  onPhase({ ...base, phase: 'checking' });
+  const remote = await fetchRemoteInfo();
+  const decision = decideUpdate(local, remote);
+  const checked = { ...base, remote, reason: decision.reason };
+  try {
+    fs.writeFileSync(UPDATE_CHECK_FILE, JSON.stringify({ checkedAt: Date.now(), local, remote, available: decision.available }, null, 2));
+  } catch (_) {}
+  if (action !== 'apply') {
+    return { ...checked, phase: decision.available ? 'available' : 'uptodate' };
+  }
+  onPhase({ ...checked, phase: 'downloading' });
+  let commit = '';
+  let method = '';
+  const gitErrors = [];
+  if (fs.existsSync(path.join(REPO_DIR, '.git')) && gitAvailable()) {
+    try {
+      commit = await updateRepoViaGit();
+      method = 'git';
+    } catch (err) {
+      gitErrors.push(err.message);
+    }
+  }
+  if (!method) {
+    try {
+      let lastReport = 0;
+      commit = await updateRepoViaZip(remote.sha, bytes => {
+        if (Date.now() - lastReport < 1000) return;
+        lastReport = Date.now();
+        onPhase({ ...checked, phase: 'downloading', method: 'zip', downloadedBytes: bytes });
+      });
+      method = 'zip';
+    } catch (err) {
+      throw new Error([...gitErrors, `下载更新包失败：${err.message}`].join('；'));
+    }
+  }
+  onPhase({ ...checked, phase: 'installing', method });
+  const summary = await runUpdateInstaller(commit, method, extDir);
+  // Stamp the result ourselves too: an older installer pulled from GitHub may not write install-info.json
+  try {
+    const manifest = readJsonFile(path.join(extDir, 'manifest.json')) || {};
+    fs.writeFileSync(INSTALL_INFO_FILE, JSON.stringify({
+      ...(readJsonFile(INSTALL_INFO_FILE) || {}),
+      version: String(manifest.version || ''),
+      commit: commit || readRepoHead(REPO_DIR),
+      source: method,
+      repoDir: REPO_DIR,
+      installedAt: new Date().toISOString()
+    }, null, 2));
+  } catch (_) {}
+  const after = readLocalBuildInfo(extDir);
+  return {
+    ...checked,
+    phase: 'done',
+    method,
+    installed: { version: after.version, commit: after.commit || commit },
+    autostart: !!(summary.autostart && summary.autostart.ok)
+  };
+}
+
+export function shouldAutoCheck(now = Date.now()) {
+  const last = readJsonFile(UPDATE_CHECK_FILE);
+  return !last || !last.checkedAt || now - Number(last.checkedAt) >= UPDATE_AUTO_CHECK_MS;
+}
+
 
 /* ---------------- Modes ---------------- */
 
@@ -1374,6 +1828,46 @@ async function runResident(opts) {
   let consecutiveMisses = 0;
   let onceAttempts = 0;
   let nextSwitchSyncAt = 0;
+  let updateJob = null;
+  let pendingUpdateStatus = null;
+  let lastUpdateStatus = null;
+  let restartAfterUpdate = false;
+  let nextAutoCheckAt = Date.now() + 45 * 1000;
+
+  function pushUpdateStatus(status) {
+    lastUpdateStatus = { ...status, at: Date.now() };
+    pendingUpdateStatus = lastUpdateStatus;
+    nextSwitchSyncAt = 0;
+    wakeLoop(0);
+  }
+
+  function startUpdateJob(req) {
+    if (updateJob) {
+      // A second click while busy: just re-send where we are
+      if (lastUpdateStatus) pushUpdateStatus({ ...lastUpdateStatus, id: req.id });
+      return;
+    }
+    const meta = { id: req.id, action: req.action, auto: !!req.auto };
+    updateJob = performUpdate({
+      action: req.action,
+      extDir: opts.extDir,
+      onPhase: patch => pushUpdateStatus({ ...meta, ...patch })
+    }).then(result => {
+      pushUpdateStatus({ ...meta, ...result });
+      if (result.phase === 'done') restartAfterUpdate = true;
+    }).catch(err => {
+      const local = readLocalBuildInfo(opts.extDir);
+      pushUpdateStatus({
+        ...meta,
+        phase: 'error',
+        error: String((err && err.message) || err).slice(0, 900),
+        local: { version: local.version, commit: local.commit, source: local.source },
+        remote: lastUpdateStatus && lastUpdateStatus.remote ? lastUpdateStatus.remote : null
+      });
+    }).finally(() => {
+      updateJob = null;
+    });
+  }
 
   function syncDaemonStateFile() {
     if (opts.mode === 'once') return;
@@ -1626,8 +2120,17 @@ async function runResident(opts) {
     await ensureBrowserMonitor();
 
     if (opts.mode !== 'once' && Date.now() >= nextSwitchSyncAt) {
-      nextSwitchSyncAt = Date.now() + 4000;
-      if ((await syncUserSwitchFromSideTarget(targets)) === 'uninstall') {
+      // Poll faster while an update is running or a reply is waiting, so the panel's progress feels live
+      nextSwitchSyncAt = Date.now() + (updateJob || pendingUpdateStatus ? 1200 : 4000);
+      const outgoing = pendingUpdateStatus;
+      const side = await syncUserSwitchFromSideTarget(targets, outgoing);
+      if (side.reachable && outgoing && pendingUpdateStatus === outgoing) pendingUpdateStatus = null;
+      if (side.updateRequest) startUpdateJob(side.updateRequest);
+      if (!updateJob && Date.now() >= nextAutoCheckAt) {
+        nextAutoCheckAt = Date.now() + 60 * 60 * 1000;
+        if (shouldAutoCheck()) startUpdateJob({ id: `auto-${Date.now()}`, action: 'check', auto: true });
+      }
+      if (side.uninstall) {
         // Leave our own CDP sessions first so the teardown below talks to clean pages, then remove everything
         cleanupAll();
         await runTeardown({ ...opts, purgeData: true, wipeHome: true, json: false });
@@ -1812,6 +2315,16 @@ async function runResident(opts) {
         cleanupAll();
         process.exit(ok ? 0 : 1);
       }
+    }
+
+    if (restartAfterUpdate && !pendingUpdateStatus) {
+      // The 'done' reply reached the page: hand over to a fresh daemon running the new code + new skin bundle.
+      // Pages keep their current runtime until reloaded (the panel offers 「立即生效」), then get the new bundle.
+      restartAfterUpdate = false;
+      const extArg = opts.extDir ? [`--ext-dir=${opts.extDir}`] : [];
+      cleanupAll();
+      spawnDaemonChild(['--attach', `--port=${opts.cdpPort}`, ...extArg]);
+      process.exit(0);
     }
 
     await waitWithWake(1200);

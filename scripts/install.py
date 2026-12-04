@@ -305,7 +305,7 @@ if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/{ext_name}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/install-info.json" "$BASE_DIR/update-check.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
       "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件（千问本体零改动，已恢复原版千问）。"
@@ -371,7 +371,7 @@ rmdir "$BASE_DIR" 2>/dev/null || true
             'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
             f'if exist "%BASE_DIR%\\{ext_name}" rmdir /S /Q "%BASE_DIR%\\{ext_name}"',
             'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
-            'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+            'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\install-info.json" "%BASE_DIR%\\update-check.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
             'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
             'if /I not "%~1"=="--no-pause" pause',
             'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
@@ -436,7 +436,7 @@ if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/{ext_name}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/install-info.json" "$BASE_DIR/update-check.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件。"
 rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
@@ -488,7 +488,7 @@ def main() -> None:
             "cdp-daemon.mjs",
             "cdp-daemon.pid",
             "cdp-daemon.log",
-            "daemon-state.json",
+            "daemon-state.json", "install-info.json", "update-check.json",
             "state.json",
             "watcher.pid",
             "watcher.log",

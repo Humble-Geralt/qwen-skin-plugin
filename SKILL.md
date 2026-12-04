@@ -50,6 +50,13 @@ description: 为千问桌面端（macOS / Windows / Linux）一键安装「千�
 - **`⌘⇧0`**（Windows / Linux：**`Ctrl+Shift+0`**）：紧急熔断，一键关闭皮肤瞬间恢复原版千问；关闭状态会被记住，之后正常打开千问保持原版，再运行一次一键启动器即可恢复皮肤；
 - **`Esc`**：跳过正在播放的全屏代码绘人开场动画。
 
+## Step 4.5：更新到最新版本（当用户说「帮我更新千问皮肤」或贴来皮肤设置里复制的更新提示词）
+皮肤设置中心「更新与关于」页自带在线更新（后台守护执行 `git pull` / 下载 zip → 重跑安装器）；失败时会生成一段提示词交给 Agent。Agent 手动更新步骤：
+1. `git -C ~/.qianwen-skins/repo pull --ff-only origin main`（Windows：`git -C "%USERPROFILE%\.qianwen-skins\repo" pull --ff-only origin main`）；目录不存在或不是 git 仓库时按 Step 1 重新获取（先改名备份旧目录）。
+2. 在 `~/.qianwen-skins/repo` 重新运行 Step 2 的安装器，确认 JSON 中 `"ok": true`（会写入 `~/.qianwen-skins/install-info.json` 版本戳）。
+3. 让用户完全退出并重新打开千问（或运行一键启动器）；若你就运行在千问里，不要强杀自身进程。
+4. 用 `node ~/.qianwen-skins/cdp-daemon.mjs --status --json` 核验 `"ok": true`。
+
 ## Step 5：一键彻底卸载（当用户说「帮我卸载千问皮肤 / 彻底删掉皮肤」）
 本插件不改动千问本体，卸载时**不需要杀掉千问进程**，直接运行对应系统的一键卸载器即可实时卸除当前页面皮肤、停止后台 CDP 守护、注销自动换肤守护（LaunchAgent / 登录启动项 / autostart）并清空 `~/.qianwen-skins/` 目录（含克隆仓库与本地缓存）：
 - **macOS**：`bash ~/.qianwen-skins/uninstall-qianwen-skin.command`

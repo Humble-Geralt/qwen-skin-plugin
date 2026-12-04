@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "千问皮肤工坊 · Qwen Skin Studio",
   "short_name": "千问换肤",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "千问桌面端专属声明式换肤与开场动画插件：基于语义 Token 零 Hash 类名依赖，支持 2.5D 壁纸、粒子动效与一键回退原版。",
   "icons": {
     "16": "icons/icon-16.png",
@@ -54,6 +54,7 @@
         "src/engines/introEngine.js",
         "src/engines/ambientEngine.js",
         "src/backdropLayer.js",
+        "src/updateClient.js",
         "src/settingsPanel.js",
         "src/settingsHook.js",
         "src/content.js"

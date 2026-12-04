@@ -345,7 +345,7 @@ if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
 fi
 
 rm -rf "$BASE_DIR/${extFolderName}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/install-info.json" "$BASE_DIR/update-check.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" \\
       "$BASE_DIR/launch-qianwen-skin.command" "$BASE_DIR/launch-qianwen-skin.bat" "$BASE_DIR/launch-qianwen-skin.sh" \\
       "$BASE_DIR/启动千问-大小姐皮肤.command" "$BASE_DIR/启动千问-大小姐皮肤.bat"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then
@@ -421,7 +421,7 @@ rmdir "$BASE_DIR" 2>/dev/null || true
       'if defined NODE_BIN if exist "%DAEMON_JS%" "%NODE_BIN%" "%DAEMON_JS%" --teardown --purge-data --port=%QW_SKIN_CDP_PORT%',
       `if exist "%BASE_DIR%\\${extFolderName}" rmdir /S /Q "%BASE_DIR%\\${extFolderName}"`,
       'if exist "%BASE_DIR%\\repo\\SKILL.md" rmdir /S /Q "%BASE_DIR%\\repo"',
-      'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
+      'del /F /Q "%BASE_DIR%\\cdp-daemon.mjs" "%BASE_DIR%\\cdp-daemon.pid" "%BASE_DIR%\\cdp-daemon.log" "%BASE_DIR%\\daemon-state.json" "%BASE_DIR%\\install-info.json" "%BASE_DIR%\\update-check.json" "%BASE_DIR%\\state.json" "%BASE_DIR%\\watcher.pid" "%BASE_DIR%\\watcher.log" "%BASE_DIR%\\watcher.log.1" "%BASE_DIR%\\watcher.vbs" "%BASE_DIR%\\launch-qianwen-skin.bat" 2>nul',
       'echo [Qwen Skin] Completely uninstalled! Qianwen Desktop is untouched and restored to native.',
       'if /I not "%~1"=="--no-pause" pause',
       'start "" /MIN cmd /c "ping -n 2 127.0.0.1 >nul & del /F /Q "%~f0" >nul 2>&1 & rmdir "%BASE_DIR%" >nul 2>&1"',
@@ -491,7 +491,7 @@ if [[ -n "$NODE_BIN" && -f "$DAEMON_JS" ]]; then
   "$NODE_BIN" "$DAEMON_JS" --teardown --purge-data --port="$CDP_PORT" || true
 fi
 rm -rf "$BASE_DIR/${extFolderName}"
-rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
+rm -f "$BASE_DIR/cdp-daemon.mjs" "$BASE_DIR/cdp-daemon.pid" "$BASE_DIR/cdp-daemon.log" "$BASE_DIR/daemon-state.json" "$BASE_DIR/install-info.json" "$BASE_DIR/update-check.json" "$BASE_DIR/state.json" "$BASE_DIR/watcher.pid" "$BASE_DIR/watcher.log" "$BASE_DIR/watcher.log.1" "$BASE_DIR/launch-qianwen-skin.sh"
 if [[ -f "$BASE_DIR/repo/SKILL.md" ]]; then rm -rf "$BASE_DIR/repo"; fi
 echo "✓ 已彻底卸载千问大小姐皮肤插件。"
 rm -f "$BASE_DIR/uninstall-qianwen-skin.sh"
@@ -534,7 +534,7 @@ function main() {
       'cdp-daemon.mjs',
       'cdp-daemon.pid',
       'cdp-daemon.log',
-      'daemon-state.json',
+      'daemon-state.json', 'install-info.json', 'update-check.json',
       'state.json',
       'watcher.pid',
       'watcher.log',
@@ -604,6 +604,25 @@ function main() {
   const daemonTarget = path.join(baseDir, 'cdp-daemon.mjs');
   fs.copyFileSync(SOURCE_DAEMON, daemonTarget);
   try { fs.chmodSync(daemonTarget, 0o755); } catch (_) {}
+
+  // Version stamp for the settings panel's online update (检查更新 compares it with GitHub main)
+  let installCommit = process.env.QW_SKIN_INSTALL_COMMIT || '';
+  if (!installCommit && fs.existsSync(path.join(ROOT_DIR, '.git'))) {
+    try {
+      installCommit = execFileSync('git', ['-C', ROOT_DIR, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }).trim();
+    } catch (_) {}
+  }
+  let installVersion = '';
+  try { installVersion = JSON.parse(fs.readFileSync(path.join(SOURCE_EXT_DIR, 'manifest.json'), 'utf8')).version || ''; } catch (_) {}
+  try {
+    fs.writeFileSync(path.join(baseDir, 'install-info.json'), JSON.stringify({
+      version: installVersion,
+      commit: installCommit,
+      source: process.env.QW_SKIN_INSTALL_SOURCE || (fs.existsSync(path.join(ROOT_DIR, '.git')) ? 'git' : 'zip'),
+      repoDir: ROOT_DIR,
+      installedAt: new Date().toISOString()
+    }, null, 2));
+  } catch (_) {}
 
   let skins = [];
   const indexFile = path.join(opts.target, 'skins', 'index.json');
