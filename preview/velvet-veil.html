@@ -140,8 +140,8 @@
       <div class="brand">千问</div>
       <div class="nav-pill">+ 新对话</div>
       <div class="nav-item">帘影流光 · 动态壁纸预览</div>
-      <div class="nav-item">EP02_07 幕帘回眸开场</div>
-      <div class="nav-item">EP02_08 马车持扇动态</div>
+      <div class="nav-item">开场视频 · 幕帘回眸</div>
+      <div class="nav-item">动态壁纸 · 持扇循环</div>
     </aside>
     <main class="main" id="qw-chat-content">
       <div class="topbar">
@@ -151,13 +151,14 @@
       <div class="composer-box" data-chat-input-shell="true">
         <div class="composer-placeholder">有什么可以帮你的，或上传文件…</div>
         <div class="composer-footer">
-          <span>模型 · 帘影流光 (3s 动态壁纸)</span>
+          <span>模型 · 帘影流光 (3.7s 动态壁纸)</span>
           <span class="send-dot">↑</span>
         </div>
       </div>
     </main>
   </div>
 
+  <script src="../extension/src/mediaRegistry.js"></script>
   <script src="../extension/src/engines/ambientEngine.js"></script>
   <script src="../extension/src/engines/introEngine.js"></script>
   <script src="../extension/src/backdropLayer.js"></script>
@@ -170,10 +171,13 @@
         enabled: true,
         particlesEnabled: true,
         clickEffects: true,
-        parallaxEnabled: true
+        parallaxEnabled: true,
+        motionWallpaperEnabled: true
       };
 
       const bd = window.__QWEN_SKIN_BACKDROP__;
+      // posters come from assets.wallpaper / introImage; the clips (wallpaperVideo / introVideo) are served as plain files here
+      bd.setMediaResolver(resolveUrl);
       bd.apply(skin, skin.defaults, settings, resolveUrl);
 
       function runIntro() {

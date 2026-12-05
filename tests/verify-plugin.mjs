@@ -9,12 +9,16 @@
  *  4. 抗升级回归扫描：确认 extension/src/ 中零脆弱 Webpack/CSS-Module Hash 类名选择器，
  *     且 introEngine.js 已启用 crossOrigin = 'anonymous'
  *  5. extension/skins/index.json 完整性与全部打包资产文件存在性校验
+ *  6. CDP 守护引擎（注入包 / 媒体分片 / 签名安全 / 卸载）
+ *  7. 便携皮肤包编解码与安全（含：视频槽位不进便携包、mp4 冒充图片被拒）
+ *  动态素材（wallpaperVideo / introVideo）的类型、编码、海报成对与 motion.lock.json 校验并入第 3、5 项。
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { checkSkinMedia, detectImageKind, probeMp4, VIDEO_SLOTS } from '../scripts/lib/media-probe.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,6 +40,8 @@ const WCAG_RULES = [
   { key: 'secondary', label: '--ty-text-secondary vs --ty-background-base', fg: '--ty-text-secondary', bg: '--ty-background-base', min: 4.5 },
   { key: 'button', label: '--ty-text-on-inverse vs --ty-theme-primary', fg: '--ty-text-on-inverse', bg: '--ty-theme-primary', min: 4.5 }
 ];
+
+const TINY_MP4 = path.join(ROOT, 'tests', 'fixtures', 'tiny-loop.mp4');
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -393,11 +399,29 @@ function checkSourceSkins() {
       }
     }
 
-    details.push(`${dir.name} (${skin.id}): schemaVersion=1, 零禁词, WCAG(${scoreParts.join(', ')})`);
+    // Media type gate (image slots are images, motion slots are compliant MP4 + frame-0 poster + motion.lock.json)
+    const media = checkSkinMedia(skinDir, skin.assets);
+    for (const e of media.errors) errors.push(`${relLabel}: ${e}`);
+
+    details.push(`${dir.name} (${skin.id}): schemaVersion=1, 零禁词, WCAG(${scoreParts.join(', ')})${media.info.length ? ` | ${media.info.join(' | ')}` : ''}`);
   }
 
   if (skinCount === 0) {
     errors.push('skins/ 下未找到任何包含 skin.json 的皮肤包');
+  }
+
+  // MP4 probe self-test on the tiny fixture
+  if (!fs.existsSync(TINY_MP4)) {
+    errors.push('缺失测试夹具 tests/fixtures/tiny-loop.mp4');
+  } else {
+    const p = probeMp4(fs.readFileSync(TINY_MP4));
+    if (!p.ok || p.codec !== 'avc1' || p.videoTracks !== 1 || p.hasAudio || !p.faststart || p.width !== 64 || p.height !== 36) {
+      errors.push(`probeMp4 解析 tiny-loop.mp4 异常: ${JSON.stringify(p)}`);
+    }
+    if (detectImageKind(fs.readFileSync(TINY_MP4))) errors.push('detectImageKind 把 MP4 误判为图片');
+    if (probeMp4(fs.readFileSync(path.join(SKINS_SRC_DIR, '07-velvet-veil', 'assets', 'mascot-chibi.png'))).ok) {
+      errors.push('probeMp4 把 PNG 误判为 MP4');
+    }
   }
 
   record('3. skins/*/skin.json 契约与 WCAG AA 校验', errors.length === 0, errors.length ? errors : details);
@@ -450,6 +474,23 @@ function checkAntiUpgradeRegression() {
     });
   }
 
+  // Media types come from the skin.json slot name, never from the URL: blob: URLs carry no extension, and the two
+  // ad-hoc sniffers that once lived here disagreed with each other
+  const sniffRegex = /\bisVideo(?:Src|Url|Path)\b|data:video|\\\.(?:mp4|webm|mov)\b|(?:\(\?:|\(|\|)(?:mp4|webm|mov)(?:\||\))/i;
+  let videoCreateSites = 0;
+  for (const file of walkFiles(EXT_SRC_DIR, p => p.endsWith('.js'))) {
+    const stripped = stripCommentsPreserveLines(fs.readFileSync(file, 'utf8'), false);
+    const rel = path.relative(ROOT, file);
+    stripped.split('\n').forEach((line, idx) => {
+      if (sniffRegex.test(line)) violations.push(`${rel}:${idx + 1} 疑似按扩展名嗅探视频（必须由 wallpaperVideo / introVideo 槽位声明类型）`);
+      if (/createElement\(\s*['"]video['"]\s*\)/.test(line)) {
+        videoCreateSites += 1;
+        if (!rel.endsWith(path.join('engines', 'introEngine.js'))) violations.push(`${rel}:${idx + 1} 只允许 introEngine 的 acquireIntroVideo 动态创建 <video>`);
+      }
+    });
+  }
+  if (videoCreateSites > 1) violations.push(`extension/src 中动态创建 <video> 的位置有 ${videoCreateSites} 处（只允许 1 处）`);
+
   // Also verify Rule 5 on extension/src/engines/introEngine.js
   const introEnginePath = path.join(EXT_SRC_DIR, 'engines', 'introEngine.js');
   if (fs.existsSync(introEnginePath)) {
@@ -457,6 +498,16 @@ function checkAntiUpgradeRegression() {
     if (!/\.crossOrigin\s*=\s*['"]anonymous['"]/.test(introCode)) {
       violations.push('extension/src/engines/introEngine.js 缺少 im.crossOrigin = "anonymous"（违背契约第 5.5 条）');
     }
+    // every intro clip is registered (local Set + media registry) before it gets a src, so every exit path frees it
+    const acq = introCode.slice(introCode.indexOf('function acquireIntroVideo'));
+    const body = acq.slice(0, acq.indexOf('\n    }\n') + 1);
+    const iAdd = body.indexOf('media.add(v)'), iTrack = body.indexOf('M.track(v)'), iSrc = body.indexOf('v.src = ');
+    if (iAdd < 0 || iTrack < 0 || iSrc < 0 || iAdd > iSrc || iTrack > iSrc) {
+      violations.push('introEngine.acquireIntroVideo 必须先 media.add(v) 与 __QWEN_SKIN_MEDIA__.track(v)，再设置 src');
+    }
+    if (/\bloadIntroMedia\b/.test(introCode)) violations.push('introEngine 不得再为壁纸/开场图加载视频（loadIntroMedia 已删除）');
+    const releaseCalls = (introCode.match(/releaseMedia\(\)/g) || []).length;
+    if (releaseCalls < 5) violations.push(`introEngine 的 releaseMedia() 出口不足（finish / abort / reduced / 帘幕遮住 / 放弃起播），实际 ${releaseCalls} 处`);
   }
 
   record(
@@ -464,7 +515,7 @@ function checkAntiUpgradeRegression() {
     violations.length === 0,
     violations.length
       ? violations
-      : [`已扫描 extension/src/ 下 ${files.length} 个源码文件，零脆弱 Hash 选择器，Canvas CORS 合规`]
+      : [`已扫描 extension/src/ 下 ${files.length} 个源码文件，零脆弱 Hash 选择器，Canvas CORS 合规，零扩展名视频嗅探，<video> 唯一创建点先登记后设 src`]
   );
 }
 
@@ -520,7 +571,22 @@ function checkBundledSkinsIndex(sourceSkinIds) {
         }
       }
     }
-    details.push(`共 ${index.skins.length} 套皮肤（默认: ${index.defaultSkinId}），全部 ${totalAssets} 个打包资产存在且非空`);
+    // Bundled copies pass the same media gate (paths in the packed skin.json are relative to its folder)
+    let motionSkins = 0;
+    for (const skin of index.skins) {
+      const any = Object.values(skin.assets || {}).find(v => typeof v === 'string' && v.startsWith('skins/'));
+      if (!any) continue;
+      const packDir = path.join(EXT_DIR, any.split('/').slice(0, 2).join('/'));
+      const packedJson = path.join(packDir, 'skin.json');
+      if (!fs.existsSync(packedJson)) { errors.push(`缺少打包后的 ${path.relative(ROOT, packedJson)}`); continue; }
+      const packed = JSON.parse(fs.readFileSync(packedJson, 'utf8'));
+      for (const e of checkSkinMedia(packDir, packed.assets).errors) errors.push(`打包皮肤 ${skin.id}: ${e}`);
+      for (const [slot, rule] of Object.entries(VIDEO_SLOTS)) {
+        if (skin.assets[slot] && !skin.assets[rule.poster]) errors.push(`index.json 中 ${skin.id}.assets.${slot} 缺少配对海报 ${rule.poster}`);
+      }
+      if (Object.keys(VIDEO_SLOTS).some(k => skin.assets[k])) motionSkins += 1;
+    }
+    details.push(`共 ${index.skins.length} 套皮肤（默认: ${index.defaultSkinId}），全部 ${totalAssets} 个打包资产存在且非空；${motionSkins} 套带动态素材，打包副本通过素材门禁`);
   }
 
   record('5. extension/skins/index.json 与打包资产校验', errors.length === 0, errors.length ? errors : details);
@@ -560,7 +626,27 @@ async function checkCdpDesktopDaemon() {
         }
         // Syntax check the generated bundle itself!
         new Function(bundle);
-        details.push(`cdp-daemon.mjs 语法通过，生成自包含 CDP 注入包 ${(bundle.length / 1024).toFixed(1)} KB（已通过 JS 语法解析与资产内联校验）`);
+        if (bundle.includes('data:video/')) errors.push('主注入包不得内联视频（data:video/），视频只走媒体分片');
+        if (bundle.length > 6 * 1024 * 1024) errors.push(`主注入包 ${(bundle.length / 1048576).toFixed(2)} MB 超过 6 MB 上限`);
+        details.push(`cdp-daemon.mjs 语法通过，生成自包含 CDP 注入包 ${(bundle.length / 1024).toFixed(1)} KB（已通过 JS 语法解析与资产内联校验，零视频内联）`);
+      }
+      if (typeof mod.buildMediaChunk !== 'function' || typeof mod.shouldInjectMediaChunk !== 'function') {
+        errors.push('cdp-daemon.mjs 未导出 buildMediaChunk() / shouldInjectMediaChunk()');
+      } else {
+        const chunk = mod.buildMediaChunk(EXT_DIR);
+        const index = JSON.parse(fs.readFileSync(EXT_SKINS_INDEX, 'utf8'));
+        const velvet = (index.skins || []).find(sk => sk.id === 'velvet-veil');
+        for (const slot of ['wallpaperVideo', 'introVideo']) {
+          const key = velvet && velvet.assets && velvet.assets[slot];
+          if (!key || !chunk.includes(JSON.stringify(key))) errors.push(`媒体分片缺少帘影流光的 ${slot}`);
+        }
+        try { new Function(chunk); } catch (e) { errors.push(`媒体分片语法错误: ${e.message}`); }
+        if (!chunk.includes('qw-skin-media-ready') || !chunk.includes('createObjectURL')) errors.push('媒体分片必须转 blob: URL 并派发 qw-skin-media-ready');
+        if (mod.shouldInjectMediaChunk({ url: 'chrome://qianwen-settings/' }) !== false) errors.push('设置窗口不得注入媒体分片');
+        for (const u of ['https://www.qianwen.com/', 'https://www.qianwen.com/chat/abc', 'chrome://newtab/']) {
+          if (mod.shouldInjectMediaChunk({ url: u }) !== true) errors.push(`主千问页 (${u}) 应注入媒体分片`);
+        }
+        details.push(`媒体分片 ${(chunk.length / 1024).toFixed(1)} KB（blob: URL，设置窗口不注入，主包零视频）`);
       }
 
       // Signing-safety regression check: NEVER hold persistent page-level CDP WebSocket on main Qianwen pages
@@ -732,7 +818,17 @@ async function checkCdpDesktopDaemon() {
       if (!daemonSrc.includes(`'[ -f "$1" ] || exit 0; exec "$0" "$@"'`)) {
         errors.push('macOS LaunchAgent 必须在 cdp-daemon.mjs 不存在时以 0 退出，否则 KeepAlive 会无限重启');
       }
+      if (!/detachedPlaying/.test(daemonSrc) || !/__QWEN_SKIN_MEDIA__[\s\S]{0,200}revokeAll/.test(daemonSrc)) {
+        errors.push('--status 必须上报 media 状态，--teardown 必须 revoke 全部媒体 objectURL');
+      }
+      if (/127\.0\.0\.1[^\n]*\.mp4|wallpaperVideo[^\n]*ASSET_BASE/.test(daemonSrc)) {
+        errors.push('视频不得经 127.0.0.1 资源服务器交付');
+      }
       const contentSrc = fs.readFileSync(path.join(ROOT, 'extension', 'src', 'content.js'), 'utf8');
+      const resolveMedia = contentSrc.slice(contentSrc.indexOf('function resolveMediaUrl'), contentSrc.indexOf('function releaseMediaRegistry'));
+      if (!resolveMedia || /ASSET_BASE|127\.0\.0\.1|DATA_URIS/.test(resolveMedia)) {
+        errors.push('content.js resolveMediaUrl 在 CDP 模式下只能查媒体映射，不得回落 http://127.0.0.1 或内联包');
+      }
       if (!/options\.requestUninstall && root\.__QWEN_SKIN_CDP_MODE__/.test(contentSrc)) {
         errors.push('设置中心「彻底卸载」只能在桌面端 CDP 模式下请求守护删除文件');
       }
@@ -1054,8 +1150,49 @@ async function checkSkinPackEngine() {
     const curtainR = await pack.inspectSkinPack(JSON.stringify({ ...sampleManifest, assets: {}, intro: { style: 'veil', curtainColor: '#8a2b3c' } }), 'c.json');
     if (curtainR.manifest.intro.curtainColor !== '#8a2b3c') errors.push('intro.curtainColor 未被导入保留');
 
+    // Motion slots are built-in only: a pack declaring wallpaperVideo imports as a still skin, mp4 bytes posing as a
+    // .jpg are rejected by the magic check, and exporting a built-in motion skin ships its posters only
+    const tinyMp4 = new Uint8Array(fs.readFileSync(TINY_MP4));
+    const videoManifest = { ...sampleManifest, assets: { wallpaper: 'assets/wallpaper.png', wallpaperVideo: 'assets/wallpaper.mp4' } };
+    const videoZip = await pack.buildZipArchive([
+      { name: 'skin.json', bytes: enc.encode(JSON.stringify(videoManifest)), compress: true },
+      { name: 'assets/wallpaper.png', bytes: minimalPng, compress: false },
+      { name: 'assets/wallpaper.mp4', bytes: tinyMp4, compress: false }
+    ]);
+    try {
+      const vi = await pack.inspectSkinPack(new Uint8Array(await videoZip.arrayBuffer()), 'video.qwskin.zip');
+      if (vi.manifest.assets && 'wallpaperVideo' in vi.manifest.assets) errors.push('便携包导入后 manifest 不应保留 wallpaperVideo 槽位');
+      if (vi.bundledAssets.some(a => a.slots.includes('wallpaperVideo') || /mp4/i.test(a.mime))) errors.push('便携包不应导入视频素材');
+      if (!vi.bundledAssets.some(a => a.slots.includes('wallpaper'))) errors.push('带 wallpaperVideo 的便携包丢失了壁纸图片');
+    } catch (e) {
+      errors.push(`带 wallpaperVideo 的便携包导入报错: ${e.message}`);
+    }
+    const disguisedZip = await pack.buildZipArchive([
+      { name: 'skin.json', bytes: enc.encode(JSON.stringify({ ...sampleManifest, assets: { wallpaper: 'assets/wallpaper.jpg' } })), compress: true },
+      { name: 'assets/wallpaper.jpg', bytes: tinyMp4, compress: false }
+    ]);
+    let blockedDisguisedMp4 = false;
+    try { await pack.inspectSkinPack(new Uint8Array(await disguisedZip.arrayBuffer()), 'mp4.qwskin.zip'); } catch (_) { blockedDisguisedMp4 = true; }
+    if (!blockedDisguisedMp4) errors.push('未能拦截冒充 wallpaper.jpg 的 MP4');
+
+    const velvetPacked = JSON.parse(fs.readFileSync(EXT_SKINS_INDEX, 'utf8')).skins.find(sk => sk.id === 'velvet-veil');
+    if (!velvetPacked || !velvetPacked.assets.wallpaperVideo) {
+      errors.push('index.json 中帘影流光缺少 wallpaperVideo，无法验证导出');
+    } else {
+      const exported = await pack.exportSkinToZip(velvetPacked, null, async ref => new Blob([fs.readFileSync(path.join(EXT_DIR, ref))]));
+      const entries = await pack.parseZipArchive(new Uint8Array(await exported.blob.arrayBuffer()));
+      const names = [...entries.keys()].sort();
+      const want = ['assets/intro-image.jpg', 'assets/mascot-chibi.png', 'assets/mascot-fullbody.png', 'assets/wallpaper.jpg', 'skin.json'];
+      if (JSON.stringify(names) !== JSON.stringify(want)) errors.push(`导出帘影流光应只含图片，实际 ${names.join(', ')}`);
+      const exportedManifest = JSON.parse(new TextDecoder().decode(entries.get('skin.json')));
+      if (Object.keys(exportedManifest.assets).some(k => k in VIDEO_SLOTS)) errors.push('导出的 skin.json 不应含视频槽位');
+      const reimported = await pack.inspectSkinPack(new Uint8Array(await exported.blob.arrayBuffer()), 'velvet.qwskin.zip');
+      if (!reimported.bundledAssets.some(a => a.slots.includes('introImage'))) errors.push('导出的帘影流光重新导入后缺少开场图');
+    }
+
     if (errors.length === 0) {
       details.push('ZIP 打包/套壳解包/__MACOSX 过滤、真实图片魔数、CSS 注入拦截、围栏 JSON 粘贴与 AI 提示词全部通过');
+      details.push('视频槽位不进便携包：导入忽略 wallpaperVideo、mp4 冒充 jpg 被拒、导出帘影流光只含海报且可重新导入');
       details.push('中英提示词模板可原样导入、AI 回复夹带说明文字可粘贴、缺失图片跳过并警告');
     }
   } catch (err) {

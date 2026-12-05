@@ -8,8 +8,10 @@
   "baseGround": "dark",
   "description": "开场：千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝劈开画面；帘幕扫过之后落在宽屏壁纸上，深紫暗场稳稳托住左侧文字，电影感拉满。",
   "assets": {
-    "wallpaper": "assets/wallpaper.mp4",
-    "introImage": "assets/intro.mp4",
+    "wallpaper": "assets/wallpaper.jpg",
+    "introImage": "assets/intro.jpg",
+    "wallpaperVideo": "assets/wallpaper.mp4",
+    "introVideo": "assets/intro.mp4",
     "mascotChibi": "assets/mascot-chibi.png",
     "mascotFullbody": "assets/mascot-fullbody.png"
   },
@@ -31,8 +33,8 @@
       "y": 0.74
     },
     "wallpaperFocus": {
-      "x": 0.72,
-      "y": 0.42
+      "x": 0.84,
+      "y": 0.54
     },
     "crops": [
       {
@@ -62,7 +64,7 @@
     "wpBlur": 0,
     "surfaceOpacity": 0.8,
     "scrimOpacity": 0.62,
-    "wpPosX": 80,
+    "wpPosX": 60,
     "radiusStyle": "soft",
     "mascotMode": "none",
     "mascotOpacity": 0.9,
