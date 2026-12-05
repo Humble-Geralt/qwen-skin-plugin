@@ -58,6 +58,7 @@
 
   let sceneEl = null;
   let wpImg = null;
+  let wpVideo = null;
   let scrimEl = null;
   let underCanvas = null;
   let overCanvas = null;
@@ -82,6 +83,10 @@
     typeof window !== 'undefined' &&
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function isVideoSrc(src) {
+    return /\.(mp4|webm|mov)(\?|#|$)/i.test(src || '') || /^data:video\//i.test(src || '');
+  }
 
   function clamp(v, a = 0, b = 1) {
     return v < a ? a : v > b ? b : v;
@@ -448,6 +453,7 @@
 
   async function resolveSafePortraitUrl(rawUrl) {
     if (!rawUrl) return '';
+    if (isVideoSrc(rawUrl)) return rawUrl;
     if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) return rawUrl;
     if (safePortraitCache.has(rawUrl)) return safePortraitCache.get(rawUrl);
 
@@ -1134,6 +1140,7 @@
       <div class="qw-scene">
         <div class="qw-layer qw-layer-bg">
           <img class="qw-wallpaper is-empty" alt="" aria-hidden="true" />
+          <video class="qw-wallpaper qw-wallpaper-video is-empty" muted loop playsinline autoplay aria-hidden="true"></video>
         </div>
         <div class="qw-layer qw-layer-atmos" aria-hidden="true">
           <span class="atmos atmos-1"></span>
@@ -1146,7 +1153,8 @@
       </div>
     `;
     sceneEl = bShadow.querySelector('.qw-scene');
-    wpImg = bShadow.querySelector('.qw-wallpaper');
+    wpImg = bShadow.querySelector('img.qw-wallpaper');
+    wpVideo = bShadow.querySelector('video.qw-wallpaper');
     scrimEl = bShadow.querySelector('.qw-scrim');
     underCanvas = bShadow.querySelector('.qw-canvas-under');
 
@@ -1353,31 +1361,67 @@
       sceneEl.style.setProperty('--py', '0');
     }
 
-    // Wallpaper image with smooth crossfade
+    // Wallpaper image / video with smooth crossfade
     const wpPath = skin.assets && skin.assets.wallpaper ? currentResolveUrl(skin.assets.wallpaper) : '';
     if (!wpPath) {
       currentWallpaperSrc = '';
       wpImg.classList.add('is-empty');
       wpImg.removeAttribute('src');
+      if (wpVideo) {
+        wpVideo.classList.add('is-empty');
+        try { wpVideo.pause(); } catch (_) {}
+        wpVideo.removeAttribute('src');
+      }
     } else if (wpPath !== currentWallpaperSrc) {
       currentWallpaperSrc = wpPath;
-      wpImg.classList.remove('is-empty');
-      wpImg.classList.add('is-swapping');
-      const pre = new Image();
-      pre.crossOrigin = 'anonymous';
-      pre.onload = () => {
-        if (currentWallpaperSrc !== wpPath) return;
-        wpImg.src = wpPath;
-        requestAnimationFrame(() => wpImg.classList.remove('is-swapping'));
-      };
-      pre.onerror = () => {
-        if (currentWallpaperSrc !== wpPath) return;
-        wpImg.src = wpPath;
-        wpImg.classList.remove('is-swapping');
-      };
-      pre.src = wpPath;
+      if (isVideoSrc(wpPath) && wpVideo) {
+        wpImg.classList.add('is-empty');
+        wpImg.removeAttribute('src');
+        wpVideo.classList.remove('is-empty');
+        wpVideo.classList.add('is-swapping');
+        wpVideo.muted = true;
+        wpVideo.loop = true;
+        wpVideo.playsInline = true;
+        wpVideo.crossOrigin = 'anonymous';
+        wpVideo.onloadeddata = () => {
+          if (currentWallpaperSrc !== wpPath) return;
+          wpVideo.play().catch(() => {});
+          requestAnimationFrame(() => wpVideo.classList.remove('is-swapping'));
+        };
+        wpVideo.onerror = () => {
+          if (currentWallpaperSrc !== wpPath) return;
+          wpVideo.classList.remove('is-swapping');
+        };
+        wpVideo.src = wpPath;
+        wpVideo.load();
+      } else {
+        if (wpVideo) {
+          wpVideo.classList.add('is-empty');
+          try { wpVideo.pause(); } catch (_) {}
+          wpVideo.removeAttribute('src');
+        }
+        wpImg.classList.remove('is-empty');
+        wpImg.classList.add('is-swapping');
+        const pre = new Image();
+        pre.crossOrigin = 'anonymous';
+        pre.onload = () => {
+          if (currentWallpaperSrc !== wpPath) return;
+          wpImg.src = wpPath;
+          requestAnimationFrame(() => wpImg.classList.remove('is-swapping'));
+        };
+        pre.onerror = () => {
+          if (currentWallpaperSrc !== wpPath) return;
+          wpImg.src = wpPath;
+          wpImg.classList.remove('is-swapping');
+        };
+        pre.src = wpPath;
+      }
     } else {
-      wpImg.classList.remove('is-empty', 'is-swapping');
+      if (isVideoSrc(wpPath) && wpVideo) {
+        wpVideo.classList.remove('is-empty', 'is-swapping');
+      } else {
+        wpImg.classList.remove('is-empty', 'is-swapping');
+      }
     }
 
     // Corner mascot pendant
@@ -1608,10 +1652,12 @@ html.${ENTRANCE_CLASS} body > #root main .composer-box {
     // let the user interact immediately while the curtain fades
     if (introHost) introHost.style.pointerEvents = 'none';
     // restart the wallpaper breathing so it sits exactly at scale(1) under the fading canvas
-    if (wpImg) {
-      wpImg.style.animation = 'none';
-      void wpImg.offsetWidth;
-      wpImg.style.animation = '';
+    for (const el of [wpImg, wpVideo]) {
+      if (el) {
+        el.style.animation = 'none';
+        void el.offsetWidth;
+        el.style.animation = '';
+      }
     }
     if (enabled && ambientDriver && typeof ambientDriver.pause === 'function') {
       ambientDriver.pause(false);

@@ -12,8 +12,8 @@
       "baseGround": "dark",
       "description": "开场：千问大小姐从紫色天鹅绒帘幕后探出身来，一道暖金光缝劈开画面；帘幕扫过之后落在宽屏壁纸上，深紫暗场稳稳托住左侧文字，电影感拉满。",
       "assets": {
-        "wallpaper": "skins/07-velvet-veil/assets/wallpaper.jpg",
-        "introImage": "skins/07-velvet-veil/assets/intro.jpg",
+        "wallpaper": "skins/07-velvet-veil/assets/wallpaper.mp4",
+        "introImage": "skins/07-velvet-veil/assets/intro.mp4",
         "mascotChibi": "skins/07-velvet-veil/assets/mascot-chibi.png",
         "mascotFullbody": "skins/07-velvet-veil/assets/mascot-fullbody.png"
       },
@@ -35,8 +35,8 @@
           "y": 0.74
         },
         "wallpaperFocus": {
-          "x": 0.74,
-          "y": 0.27
+          "x": 0.72,
+          "y": 0.42
         },
         "crops": [
           {

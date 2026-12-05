@@ -168,6 +168,36 @@
     }
     return imgCache.get(src);
   }
+  function isVideoSrc(src) {
+    return /\.(?:mp4|webm|mov)(?:$|\?)/i.test(src) || /^data:video\//i.test(src);
+  }
+  function loadIntroMedia(src) {
+    if (!src) return Promise.reject(new Error('no src'));
+    if (!isVideoSrc(src)) return loadImage(src);
+    return new Promise((res, rej) => {
+      const v = document.createElement('video');
+      if (!/^(data|blob):/.test(src)) v.crossOrigin = 'anonymous';
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.autoplay = true;
+      v.preload = 'auto';
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        v.naturalWidth = v.videoWidth || 1280;
+        v.naturalHeight = v.videoHeight || 720;
+        v.play().catch(() => {});
+        res(v);
+      };
+      v.onloadeddata = done;
+      v.oncanplay = done;
+      v.onerror = () => { if (!settled) { settled = true; rej(new Error('video load failed')); } };
+      v.src = src;
+      v.load();
+    });
+  }
   const analysisCache = new Map();
 
   /* ------------------------------------------------------------------------
@@ -674,7 +704,13 @@
       C.end = C.handoff + 0.7 * timeScale;
     }
 
-    let aborted = false, raf = 0, skipAt = -1, startedAt = -1, exited = false, resolveFn;
+    let aborted = false, raf = 0, skipAt = -1, startedAt = -1, exited = false, resolveFn, activeVideo = null;
+    const stopVideo = () => {
+      if (activeVideo) {
+        try { activeVideo.pause(); activeVideo.removeAttribute('src'); activeVideo.load(); } catch (_) {}
+        activeVideo = null;
+      }
+    };
     const done = new Promise(res => { resolveFn = res; });
     const pool = [];
     const freeCanvases = () => { pool.forEach(c => { c.width = 1; c.height = 1; }); pool.length = 0; };
@@ -685,6 +721,7 @@
       aborted = true;
       cancelAnimationFrame(raf);
       cleanupListeners();
+      stopVideo();
       root.classList.add('is-done');
       root.dataset.beat = 'done';
       current = null;
@@ -711,7 +748,7 @@
     }
     const ctrl = {
       skip, done, cues: C,
-      abort() { if (!aborted) { aborted = true; cancelAnimationFrame(raf); cleanupListeners(); freeCanvases(); root.remove(); current = null; } }
+      abort() { if (!aborted) { aborted = true; cancelAnimationFrame(raf); cleanupListeners(); stopVideo(); freeCanvases(); root.remove(); current = null; } }
     };
     current = ctrl;
 
@@ -719,10 +756,12 @@
     const wp = cfg.wallpaper || null;
     const src = (wp && wp.src) || cfg.character || '';
     Promise.race([
-      Promise.all([loadImage(src), introSrc ? loadImage(introSrc).catch(() => null) : Promise.resolve(null)]),
+      Promise.all([loadIntroMedia(src), introSrc ? loadIntroMedia(introSrc).catch(() => null) : Promise.resolve(null)]),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))
     ]).then(([img, introImg]) => {
       if (aborted) return;
+      if (introImg && introImg.tagName === 'VIDEO') activeVideo = introImg;
+      else if (img && img.tagName === 'VIDEO') activeVideo = img;
       try { setup(img, !!(wp && wp.src), introImg); } catch (err) { console.warn('[QwenIntro] setup failed', err); finish(); }
     }).catch(() => finish());
 
@@ -758,9 +797,9 @@
       }
       const wFocus = { x: geo.x + fNorm.x * geo.w, y: geo.y + fNorm.y * geo.h };
       const toScreenIn = (g0, n) => ({ x: g0.x + clamp(n.x, -0.2, 1.2) * g0.w, y: g0.y + clamp(n.y, -0.2, 1.2) * g0.h });
-      let focus = wFocus, A, perfC = wpC, perfGeo = geo;
+      let focus = wFocus, A, perfC = wpC, perfGeo = geo, refreshPerf = null;
       if (introImg && bridge) {
-        // the performance happens on the dedicated intro image, framed full-bleed
+        // the performance happens on the dedicated intro image/video, framed full-bleed
         const ii = cfg.introImage || {};
         perfC = mk(W * dpr, H * dpr);
         const pg = perfC.getContext('2d');
@@ -773,6 +812,13 @@
         perfGeo = g2;
         pg.imageSmoothingQuality = 'high';
         pg.drawImage(introImg, g2.x, g2.y, g2.w, g2.h);
+        if (introImg.tagName === 'VIDEO') {
+          refreshPerf = () => {
+            if (introImg.readyState >= 2) {
+              pg.drawImage(introImg, g2.x, g2.y, g2.w, g2.h);
+            }
+          };
+        }
         const fN2 = ii.focus && Number.isFinite(ii.focus.x) ? { x: clamp(ii.focus.x), y: clamp(ii.focus.y) } : { x: 0.5, y: 0.4 };
         focus = toScreenIn(g2, fN2);
         A = toScreenIn(g2, (ii.anchor && Number.isFinite(ii.anchor.x)) ? ii.anchor : (sig.anchors(fN2).a || fN2));
@@ -1041,6 +1087,7 @@
           root.style.opacity = hp > 0 ? String(1 - E.inOutSine(hp)) : '';
           return hp;
         }
+        if (refreshPerf) refreshPerf();
 
         camT(out, dpr);
         if (p < 1) {
