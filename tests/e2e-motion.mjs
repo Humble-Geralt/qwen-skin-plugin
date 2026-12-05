@@ -75,17 +75,23 @@ const sock = new WebSocket(wsUrl);
 await new Promise((res, rej) => { sock.onopen = res; sock.onerror = rej; });
 let seq = 0;
 const pending = new Map();
-const players = new Map(); // playerId -> { destroyed }
+const players = new Map(); // playerId -> { destroyed } (Chrome may reuse an id when the same element is re-sourced)
+let createdCount = 0;
 const pageErrors = [];
 sock.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
-  if (m.method === 'Media.playersCreated') {
-    for (const p of m.params.players || []) {
-      const id = typeof p === 'string' ? p : p.playerId;
-      if (!players.has(id)) players.set(id, { destroyed: false });
+  if (m.method === 'Media.playersCreated' || m.method === 'Media.playerCreated') {
+    // older protocol: playersCreated { players: [id | {playerId}] }; current: playerCreated { player: {playerId} }
+    const list = m.method === 'Media.playerCreated' ? [m.params.player] : (m.params.players || []);
+    for (const p of list) {
+      const id = typeof p === 'string' ? p : p && p.playerId;
+      if (!id) continue;
+      players.set(id, { destroyed: false });
+      createdCount += 1;
     }
   } else if (m.method === 'Media.playerEventsAdded') {
+    if (!players.has(m.params.playerId)) createdCount += 1; // first sign of a player we missed the creation of
     const rec = players.get(m.params.playerId) || { destroyed: false };
     for (const ev of m.params.events || []) if (/WebMediaPlayerDestroyed/i.test(String(ev.value || ''))) rec.destroyed = true;
     players.set(m.params.playerId, rec);
@@ -141,6 +147,7 @@ async function freshPage({ settings = {}, introOnBoot = false, reduced = false }
     ${introOnBoot ? "sessionStorage.removeItem('qw-skin-intro-played-session-v1')" : "sessionStorage.setItem('qw-skin-intro-played-session-v1', '1')"}; true`);
   await sleep(300); // let destroy events of the previous document land before resetting the oracle
   players.clear();
+  createdCount = 0;
   pageErrors.length = 0;
 }
 async function injectMain() {
@@ -200,9 +207,9 @@ scenario('boot-intro', async s => {
   const bg = await ev('__e2e.bg()');
   const st = await ev('__e2e.stats()');
   check(s, !!live && bg.video.live && !bg.video.paused && bg.video.t > 0, '开场结束后背景视频应从 0 起播并 is-live', bg);
-  check(s, alivePlayers() === 1, '开场结束后只剩背景播放器（开场播放器 destroyed）', { alive: alivePlayers(), created: players.size });
+  check(s, alivePlayers() === 1, '开场结束后只剩背景播放器（开场播放器 destroyed）', { alive: alivePlayers(), created: createdCount });
   check(s, st.tracked === 1 && st.detachedPlaying === 0, 'stats: tracked=1、detachedPlaying=0', st);
-  metrics.bootIntroPlayersCreated = players.size;
+  metrics.bootIntroPlayersCreated = createdCount;
 });
 
 scenario('replay-x3', async s => {
@@ -217,10 +224,10 @@ scenario('replay-x3', async s => {
     await waitLive(3000);
     await sleep(600);
     const st = await ev('__e2e.stats()');
-    check(s, alivePlayers() === 1, `第 ${k + 1} 次重播后存活播放器应为 1`, { alive: alivePlayers(), created: players.size });
+    check(s, alivePlayers() === 1, `第 ${k + 1} 次重播后存活播放器应为 1`, { alive: alivePlayers(), created: createdCount });
     check(s, st.tracked === 1 && st.playing === 1 && st.detachedPlaying === 0, `第 ${k + 1} 次重播后 stats 不增长`, st);
   }
-  metrics.replayPlayersCreated = players.size;
+  metrics.replayPlayersCreated = createdCount;
 });
 
 for (const [label, when] of [['draw', 1.2], ['charge', 3.0], ['reveal', 4.6], ['bridge', 'bridge']]) {
@@ -237,27 +244,89 @@ for (const [label, when] of [['draw', 1.2], ['charge', 3.0], ['reveal', 4.6], ['
     const before = await ev('__e2e.stats()');
     if (label === 'reveal') check(s, before.playing >= 1, 'reveal 时开场视频应在播', before);
     await ev('window.IntroEngine.skip(), true');
+    // skip hands the clip's decoder back immediately — well before the skip animation / curtain finishes
+    const quick = await waitFor(async () => (alivePlayers() === 1 && (await ev('__e2e.stats()')).tracked === 1 ? true : null), 400, 20);
+    const stillIntro = await ev('__e2e.introPlaying()');
+    check(s, !!quick, `在 ${label} 跳过后 400ms 内开场播放器即 destroyed`, { alive: alivePlayers(), before });
+    if (before.tracked === 2) check(s, stillIntro, `在 ${label} 跳过：释放发生在开场收尾之前`);
+    if (label !== 'draw') check(s, before.tracked === 2, `在 ${label} 跳过前开场视频应已创建`, before);
     await waitIntroDone(5000);
     await sleep(800);
     const st = await ev('__e2e.stats()');
-    check(s, alivePlayers() === 1, `在 ${label} 跳过后开场播放器应 destroyed（只剩背景）`, { alive: alivePlayers(), created: players.size, before });
+    check(s, alivePlayers() === 1, `在 ${label} 跳过后开场播放器应 destroyed（只剩背景）`, { alive: alivePlayers(), created: createdCount, before });
     check(s, st.tracked === 1 && st.detachedPlaying === 0, `在 ${label} 跳过后 stats 正常`, st);
     check(s, (await ev('__e2e.bg()')).video.live, `在 ${label} 跳过后背景视频恢复 is-live`);
   });
 }
 
-scenario('abort-to-native', async s => {
+// interrupt the intro while its clip is really playing (after the reveal) through the three real exit routes
+async function startIntroUntilClipPlays(s, beatWanted) {
+  await rt(`R.playIntro('${VELVET}')`);
+  const ok = await waitFor(async () => {
+    const [beat, st] = await Promise.all([ev('__e2e.beat()'), ev('__e2e.stats()')]);
+    return beatWanted.includes(beat) && st && st.playing >= 1 && alivePlayers() === 2 ? { beat, st } : null;
+  }, 12000, 40);
+  check(s, !!ok, `开场视频应在 ${beatWanted.join('/')} 段在播（背景暂停 + 开场视频 = 2 个播放器）`, { alive: alivePlayers() });
+  return ok;
+}
+
+scenario('abort-native-after-reveal', async s => {
   await freshPage();
   await injectMain();
   await injectChunk();
   await waitLive();
-  await rt(`R.playIntro('${VELVET}')`);
-  await sleep(200);
-  await rt(`R.updateSettings({ activeSkinId: 'native' })`);
+  await startIntroUntilClipPlays(s, ['reveal', 'title']);
+  await rt(`R.updateSettings({ activeSkinId: 'native' })`); // disable → stopIntro → engine.skip()
+  const gone = await waitFor(async () => (alivePlayers() === 0 && (await ev('__e2e.stats()')).tracked === 0 ? true : null), 400, 20);
+  check(s, !!gone, '切原版后 400ms 内开场与背景播放器全部 destroyed', { alive: alivePlayers(), stats: await ev('__e2e.stats()') });
   await sleep(1500);
+  check(s, alivePlayers() === 0 && (await ev('__e2e.stats()')).tracked === 0, '切原版后稳定为 0 播放器', { alive: alivePlayers() });
+});
+
+scenario('abort-replay-in-title', async s => {
+  await freshPage();
+  await injectMain();
+  await injectChunk();
+  await waitLive();
+  await startIntroUntilClipPlays(s, ['title']);
+  await rt(`R.playIntro('${VELVET}')`); // engine.play → current.abort(): the real ctrl.abort path
+  const gone = await waitFor(async () => (alivePlayers() === 1 && (await ev('__e2e.stats()')).tracked === 1 ? true : null), 400, 20);
+  check(s, !!gone, '标题段重播后 400ms 内旧开场播放器 destroyed（只剩暂停的背景）', { alive: alivePlayers(), stats: await ev('__e2e.stats()') });
+  await waitIntroDone();
+  await waitLive(3000);
+  await sleep(800);
   const st = await ev('__e2e.stats()');
-  check(s, alivePlayers() === 0, '切原版后所有播放器 destroyed', { alive: alivePlayers(), created: players.size });
-  check(s, st.tracked === 0 && st.playing === 0, '切原版后 stats 归零', st);
+  check(s, alivePlayers() === 1 && st.tracked <= 1 && st.detachedPlaying === 0, '重播结束后 tracked ≤ 1、存活播放器 1', { alive: alivePlayers(), st });
+});
+
+scenario('abort-emergency-after-reveal', async s => {
+  await freshPage();
+  await injectMain();
+  await injectChunk();
+  await waitLive();
+  await startIntroUntilClipPlays(s, ['reveal', 'title']);
+  await rt(`R.emergencyDisable()`);
+  const gone = await waitFor(async () => (alivePlayers() === 0 && (await ev('__e2e.stats()')).tracked === 0 ? true : null), 400, 20);
+  check(s, !!gone, '⌘⇧0 一键回退后 400ms 内全部播放器 destroyed', { alive: alivePlayers(), stats: await ev('__e2e.stats()') });
+  await sleep(1500);
+  check(s, alivePlayers() === 0, '⌘⇧0 后稳定为 0 播放器', { alive: alivePlayers() });
+});
+
+scenario('blur-threshold', async s => {
+  await freshPage();
+  await injectMain();
+  await injectChunk();
+  check(s, !!(await waitLive()), '初始起播');
+  await rt(`R.setSkinOverride('${VELVET}', 'wpBlur', 6)`);
+  await sleep(500);
+  const m6 = await ev('__e2e.motion()');
+  check(s, alivePlayers() === 0 && !(await ev('__e2e.bg()')).video.src, 'wpBlur≥6 时释放播放器', { alive: alivePlayers() });
+  check(s, m6.blocked === 'blur', 'wpBlur≥6 时 blocked=blur', m6);
+  const b6 = await ev('__e2e.bg()');
+  check(s, b6.img.velvet && b6.img.nw > 0, 'wpBlur≥6 时显示海报', b6);
+  await rt(`R.setSkinOverride('${VELVET}', 'wpBlur', 2)`);
+  check(s, !!(await waitLive()), 'wpBlur 调回 2 后恢复播放');
+  check(s, alivePlayers() === 1, 'wpBlur 调回后只有 1 个播放器', { alive: alivePlayers() });
 });
 
 scenario('chunk-late-3s', async s => {
@@ -265,13 +334,13 @@ scenario('chunk-late-3s', async s => {
   await injectMain();
   check(s, !!(await waitIntroStart()), '启动后应播放开场');
   await sleep(3000);
-  check(s, players.size === 0, '分片未到时不应创建播放器', { created: players.size });
+  check(s, createdCount === 0, '分片未到时不应创建播放器', { created: createdCount });
   await injectChunk();
   await waitIntroDone();
   const live = await waitLive(4000);
   check(s, !!live, '分片晚到后、开场结束时背景视频应起播', await ev('__e2e.bg()'));
   await sleep(600);
-  check(s, alivePlayers() === 1, '分片晚到：开场结束后只剩背景播放器', { alive: alivePlayers(), created: players.size });
+  check(s, alivePlayers() === 1, '分片晚到：开场结束后只剩背景播放器', { alive: alivePlayers(), created: createdCount });
   check(s, pageErrors.length === 0, '无页面异常', pageErrors);
   // without an intro: poster first, video once the chunk arrives
   await freshPage();
@@ -291,7 +360,7 @@ scenario('no-chunk', async s => {
   await sleep(1200);
   const bg = await ev('__e2e.bg()');
   check(s, bg.img.velvet && bg.img.nw > 0 && !bg.img.empty, '无分片时壁纸海报可见', bg);
-  check(s, !bg.video.src && players.size === 0, '无分片时不创建任何播放器', { bg, created: players.size });
+  check(s, !bg.video.src && createdCount === 0, '无分片时不创建任何播放器', { bg, created: createdCount });
   check(s, pageErrors.length === 0, '无分片时无页面异常', pageErrors);
 });
 
@@ -312,7 +381,7 @@ scenario('bad-video', async s => {
   await sleep(300);
   await waitIntroDone();
   await sleep(1000);
-  check(s, alivePlayers() === 0, '坏视频：开场跑完后无残留播放器', { alive: alivePlayers(), created: players.size });
+  check(s, alivePlayers() === 0, '坏视频：开场跑完后无残留播放器', { alive: alivePlayers(), created: createdCount });
   check(s, (await ev('__e2e.stats()')).tracked === 0, '坏视频：stats.tracked=0');
   check(s, pageErrors.length === 0, '坏视频不产生页面异常', pageErrors);
 });
@@ -344,11 +413,11 @@ scenario('motion-toggle', async s => {
   await injectMain();
   await injectChunk();
   await sleep(1500);
-  check(s, players.size === 0 && !(await ev('__e2e.bg()')).video.src, 'motionWallpaperEnabled=false 不创建播放器', { created: players.size });
+  check(s, createdCount === 0 && !(await ev('__e2e.bg()')).video.src, 'motionWallpaperEnabled=false 不创建播放器', { created: createdCount });
   await rt(`R.playIntro('${VELVET}')`);
   await sleep(300);
   await waitIntroDone();
-  check(s, players.size === 0, '关闭动态壁纸时开场也只用海报', { created: players.size });
+  check(s, createdCount === 0, '关闭动态壁纸时开场也只用海报', { created: createdCount });
   await rt(`R.updateSettings({ motionWallpaperEnabled: true })`);
   check(s, !!(await waitLive()), '开启后背景视频起播');
   await rt(`R.updateSettings({ motionWallpaperEnabled: false })`);
@@ -363,7 +432,7 @@ scenario('reduced-motion', async s => {
   check(s, !!(await waitIntroStart()), '启动后应播放开场（reduced 版）');
   await waitIntroDone(6000);
   await sleep(800);
-  check(s, players.size === 0, 'reduced-motion 下不创建任何播放器', { created: players.size });
+  check(s, createdCount === 0, 'reduced-motion 下不创建任何播放器', { created: createdCount });
   const bg = await ev('__e2e.bg()');
   check(s, bg.img.velvet && bg.img.nw > 0, 'reduced-motion 显示海报', bg);
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -476,7 +545,7 @@ scenario('watchdog', async s => {
   check(s, !!fell, '连续两个窗口掉帧 >15% 后回退海报（fallbackReason=dropped-frames）');
   await sleep(300);
   check(s, alivePlayers() === 0 && !(await ev('__e2e.bg()')).video.src, '看门狗回退后释放解码器', { alive: alivePlayers() });
-  await rt(`R.updateSettings({ wpBlur: 0 })`);
+  await rt(`R.setSkinOverride('${VELVET}', 'wpBlur', 1)`); // a real re-apply of the skin
   await sleep(500);
   check(s, alivePlayers() === 0, '看门狗回退在本会话内保持', { alive: alivePlayers() });
 });

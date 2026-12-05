@@ -8,6 +8,7 @@
   - `extension/manifest.json`
   - `extension/background.js`
   - `extension/src/storage.js`
+  - `extension/src/mediaRegistry.js`（`__QWEN_SKIN_MEDIA__`：视频登记 / 释放 / 媒体分片 URL 映射）
   - `extension/src/tokenEngine.js`
   - `extension/src/backdropLayer.js`
   - `extension/src/content.js`
@@ -134,7 +135,7 @@
   - `poster <视频> --slot wallpaper|intro`：只导出海报
   - `lock <皮肤目录>`：只重算 lock
   - 取景重构（缩放、移位、延展背景）是一次性美术处理，在 encode 之前单独完成。
-- **编码规格**：H.264 High（`avc1`）、yuv420p **限定范围** + bt709 矩阵、≤ 2560×1440、单 GOP（第 0 帧是唯一 I 帧）、`+faststart`（moov 在 mdat 之前）、无音轨、首尾帧可无缝循环；体积 `wallpaperVideo` ≤ 4 MB、`introVideo` ≤ 2 MB（参考：壁纸 2560×1440 3 Mbps、开场 1920×1080 2.5 Mbps）。不使用 HEVC（Chromium 无软件兜底）或全范围 yuvj420p。
+- **编码规格**：H.264 High（`avc1`，8bit 4:2:0）、**限定范围** + bt709（SPS VUI 与容器 `colr` 都标注 primaries / transfer / matrix = bt709）、≤ 2560×1440、单 GOP（`stss` 只有第 0 帧一个关键帧）、`+faststart`（moov 在 mdat 之前）、无音轨、首尾帧可无缝循环；门禁解析 avcC/SPS、colr、stss 逐项校验，全范围（yuvj）或非 bt709 矩阵直接拒绝；体积 `wallpaperVideo` ≤ 4 MB、`introVideo` ≤ 2 MB（参考：壁纸 2560×1440 3 Mbps、开场 1920×1080 2.5 Mbps）。不使用 HEVC（Chromium 无软件兜底）或全范围 yuvj420p。
 - **交付**：海报照常内联在主注入包里，刷新时壁纸同步出现；视频不进主包，由守护进程在主包之后通过同一条短连接注入「媒体分片」，在页面里转成 `blob:` URL（`__QWEN_SKIN_MEDIA__.urls`）后派发 `qw-skin-media-ready`。独立设置窗口不注入媒体分片。分片未到或失败时整套皮肤退化为静态海报。
 - **运行时语义**：
   - 背景视频叠在海报之上，真正开始播放后才淡入；视频出错、被关闭或不满足条件时回到海报。

@@ -7,7 +7,8 @@
  *       按契约规格 2-pass 重编码，默认随后导出海报（第 0 帧）并重算 motion.lock.json
  *         wallpaper → wallpaper.mp4：2560×1440、H.264 High、3 Mbps、yuv420p 限定范围 bt709（全范围 bt601 源自动转换）
  *         intro     → intro.mp4    ：1920×1080、H.264 High、2.5 Mbps、yuv420p 限定范围 bt709
- *       两者都是单 GOP（第 0 帧是唯一 I 帧）、+faststart、去掉音轨，帧数与帧率保持源不变（无缝循环原样保留）。
+ *       两者都是单 GOP（关键帧间隔按源帧数自适应，第 0 帧是唯一 I 帧）、+faststart、去掉音轨，
+ *       VUI 与容器 colr 都写入 bt709 / 限定范围标签，帧数与帧率保持源不变（无缝循环原样保留）。
  *   node scripts/encode-motion.mjs poster <视频> --slot wallpaper|intro [--out <jpg>]
  *       用正确的色彩矩阵（bt709 限定范围 → JPEG 的 bt601 全范围）导出第 0 帧海报 wallpaper.jpg / intro.jpg
  *   node scripts/encode-motion.mjs lock <皮肤目录>
@@ -63,6 +64,19 @@ function probeColor(src) {
   }
 }
 
+function countFrames(src) {
+  try {
+    const out = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets,nb_frames', '-of', 'json', src]);
+    const st = (JSON.parse(out).streams || [])[0] || {};
+    const n = Number(st.nb_read_packets) || Number(st.nb_frames) || 0;
+    if (n > 0) return n;
+  } catch (_) {}
+  fail(`无法统计源视频帧数: ${src}`);
+}
+
+// colour tags written into the H.264 VUI (bitstream) as well as the container (colr), without touching pixels
+const H264_COLOUR_BSF = 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
+
 function encode(src, slot, outDir) {
   const prof = SLOT_PROFILES[slot];
   if (!prof) fail(`未知 --slot ${slot}（可选 wallpaper | intro）`);
@@ -70,19 +84,22 @@ function encode(src, slot, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   const out = path.join(outDir, prof.file);
   const { inRange, inMatrix } = probeColor(src);
+  // single GOP whatever the clip length: the keyframe interval is longer than the clip, so frame 0 is the only I frame
+  const gop = String(countFrames(src) + 1);
   const vf = `scale=${prof.width}:${prof.height}:flags=lanczos:in_range=${inRange}:out_range=tv:in_color_matrix=${inMatrix}:out_color_matrix=bt709,format=yuv420p`;
   const common = [
     '-an', '-vf', vf, '-c:v', 'libx264', '-preset', 'veryslow', '-tune', 'animation',
     '-profile:v', 'high', '-level:v', prof.level,
     '-b:v', `${prof.kbps}k`, '-maxrate', `${Math.round(prof.kbps * 1.5)}k`, '-bufsize', `${prof.kbps * 2}k`,
-    '-g', '240', '-keyint_min', '240', '-sc_threshold', '0',
+    '-g', gop, '-keyint_min', gop, '-sc_threshold', '0',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-map_metadata', '-1'
   ];
   const logBase = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'qw-motion-')), 'pass');
   console.log(`→ ${slot}: ${src} → ${out}（${prof.width}×${prof.height} ${prof.kbps} kbps，源 ${inRange}/${inMatrix}）`);
   run('ffmpeg', ['-y', '-v', 'error', '-i', src, ...common, '-pass', '1', '-passlogfile', logBase, '-f', 'mp4', os.platform() === 'win32' ? 'NUL' : '/dev/null']);
-  run('ffmpeg', ['-y', '-v', 'error', '-i', src, ...common, '-pass', '2', '-passlogfile', logBase, '-movflags', '+faststart', out]);
+  run('ffmpeg', ['-y', '-v', 'error', '-i', src, ...common, '-pass', '2', '-passlogfile', logBase,
+    '-bsf:v', H264_COLOUR_BSF, '-movflags', '+faststart+write_colr', out]);
   fs.rmSync(path.dirname(logBase), { recursive: true, force: true });
   return out;
 }

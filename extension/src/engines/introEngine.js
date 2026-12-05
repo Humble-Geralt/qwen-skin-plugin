@@ -720,7 +720,7 @@
     // give up (poster for the whole show) if it is not decodable by the glint, hold the last frame when it ends
     function mediaStep(t) {
       if (vid.state === 'off' || vid.state === 'done' || vid.state === 'captured') return;
-      if (skipAt >= 0 && vid.state !== 'playing') { releaseMedia(); return; }
+      if (skipAt >= 0) { releaseMedia(); return; } // skipped: the clip never (re)starts
       if (vid.state === 'idle') {
         if (t < C.reveal - 1.5 * timeScale) return;
         if (!perfPaint) { vid.state = 'done'; return; } // no dedicated intro stage to paint the clip on
@@ -773,6 +773,8 @@
     const nowT = () => (performance.now() - startedAt) / 1000;
     const skip = () => {
       if (aborted) return;
+      // skip / stopIntro / switching the skin off: hand the decoder back now; perfC keeps the last painted frame
+      releaseMedia();
       if (startedAt < 0) { finish(); return; }
       if (skipAt < 0) skipAt = Math.min(nowT(), C.handoff);
     };

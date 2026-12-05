@@ -3,7 +3,8 @@
  *
  *  - detectImageKind(buf)  : PNG / JPEG / WebP 魔数识别（与 extension/src/skinPack.js 的导入校验一致）
  *  - readImageSize(buf)    : 读取上述三种图片的像素宽高
- *  - probeMp4(buf)         : 解析 MP4 box 树：ftyp、视频/音频轨数、视频编码、tkhd 宽高、mvhd 时长、moov 是否在 mdat 之前
+ *  - probeMp4(buf)         : 解析 MP4 box 树：ftyp、视频/音频轨数、视频编码、tkhd 宽高、mvhd 时长、moov 是否在 mdat 之前、
+ *                            avcC（profile / SPS VUI：色彩范围与 primaries/transfer/matrix）、colr(nclx)、stsz 帧数、stss 关键帧数
  *  - checkSkinMedia(...)   : 皮肤包素材门禁（图片槽位必须是图片；视频槽位的编码/体积/成对/海报尺寸/motion.lock.json）
  *
  * 动态素材（wallpaperVideo / introVideo）只给内置皮肤用，生成与重算 lock 见 scripts/encode-motion.mjs。
@@ -99,6 +100,76 @@ function readBoxes(buf, start, end) {
 
 const child = (buf, box, type) => readBoxes(buf, box.start + box.header, box.end).find(b => b.type === type) || null;
 
+/* ---- H.264 SPS (only what the gate needs: profile, chroma, VUI video_signal_type) ---- */
+function unescapeRbsp(nal) {
+  const out = [];
+  for (let i = 0; i < nal.length; i++) {
+    if (i >= 2 && nal[i] === 3 && nal[i - 1] === 0 && nal[i - 2] === 0 && out.length >= 2 && out[out.length - 1] === 0 && out[out.length - 2] === 0) continue;
+    out.push(nal[i]);
+  }
+  return Uint8Array.from(out);
+}
+function bitReader(bytes) {
+  let pos = 0;
+  const u = n => {
+    let v = 0;
+    for (let i = 0; i < n; i++) {
+      if (pos >= bytes.length * 8) throw new Error('SPS 越界');
+      v = v * 2 + ((bytes[pos >> 3] >> (7 - (pos & 7))) & 1);
+      pos += 1;
+    }
+    return v;
+  };
+  const ue = () => { let z = 0; while (u(1) === 0) { z += 1; if (z > 31) throw new Error('SPS ue 溢出'); } return (2 ** z - 1) + (z ? u(z) : 0); };
+  const se = () => { const k = ue(); return k & 1 ? (k + 1) / 2 : -(k / 2); };
+  return { u, ue, se };
+}
+export function parseSps(nal) {
+  const r = bitReader(unescapeRbsp(nal.subarray(1))); // skip NAL header
+  const sps = { profileIdc: r.u(8) };
+  r.u(8); // constraint flags
+  sps.levelIdc = r.u(8);
+  r.ue(); // seq_parameter_set_id
+  sps.chromaFormatIdc = 1;
+  if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(sps.profileIdc)) {
+    sps.chromaFormatIdc = r.ue();
+    if (sps.chromaFormatIdc === 3) r.u(1);
+    sps.bitDepthLuma = r.ue() + 8;
+    r.ue(); r.u(1);
+    if (r.u(1)) {
+      for (let i = 0; i < (sps.chromaFormatIdc !== 3 ? 8 : 12); i++) {
+        if (!r.u(1)) continue;
+        let last = 8, next = 8;
+        for (let j = 0; j < (i < 6 ? 16 : 64); j++) {
+          if (next !== 0) next = (last + r.se() + 256) % 256;
+          last = next === 0 ? last : next;
+        }
+      }
+    }
+  }
+  r.ue(); // log2_max_frame_num_minus4
+  const pocType = r.ue();
+  if (pocType === 0) r.ue();
+  else if (pocType === 1) { r.u(1); r.se(); r.se(); const n = r.ue(); for (let i = 0; i < n; i++) r.se(); }
+  r.ue(); r.u(1);
+  r.ue(); r.ue(); // pic size in mbs
+  if (!r.u(1)) r.u(1); // frame_mbs_only / mb_adaptive
+  r.u(1);
+  if (r.u(1)) { r.ue(); r.ue(); r.ue(); r.ue(); }
+  sps.vui = false;
+  if (r.u(1)) {
+    sps.vui = true;
+    if (r.u(1)) { if (r.u(8) === 255) { r.u(16); r.u(16); } }
+    if (r.u(1)) r.u(1);
+    if (r.u(1)) {
+      sps.videoFormat = r.u(3);
+      sps.fullRange = r.u(1) === 1;
+      if (r.u(1)) { sps.primaries = r.u(8); sps.transfer = r.u(8); sps.matrix = r.u(8); }
+    }
+  }
+  return sps;
+}
+
 /**
  * 解析 MP4/ISO-BMFF 元数据（不解码）。返回：
  * { ok, error, ftyp, brands, faststart, videoTracks, audioTracks, hasAudio, codec, width, height, durationSec }
@@ -106,7 +177,10 @@ const child = (buf, box, type) => readBoxes(buf, box.start + box.header, box.end
 export function probeMp4(buf) {
   const res = {
     ok: false, error: '', ftyp: false, brands: [], faststart: false,
-    videoTracks: 0, audioTracks: 0, hasAudio: false, codec: '', width: 0, height: 0, durationSec: 0
+    videoTracks: 0, audioTracks: 0, hasAudio: false, codec: '', width: 0, height: 0, durationSec: 0,
+    profile: '', profileIdc: 0, levelIdc: 0, chromaFormatIdc: 0, bitDepth: 0,
+    fullRange: null, primaries: null, transfer: null, matrix: null, colr: null,
+    sampleCount: 0, syncSamples: -1 // -1 = no stss box → every sample is a sync sample
   };
   if (!buf || buf.length < 16) { res.error = '文件过短'; return res; }
   try {
@@ -152,7 +226,39 @@ export function probeMp4(buf) {
       if (stsd && !res.codec) {
         const p = stsd.start + stsd.header + 8; // version/flags + entry_count
         res.codec = buf.toString('latin1', p + 4, p + 8);
+        const entryEnd = p + buf.readUInt32BE(p);
+        if (res.codec === 'avc1' || res.codec === 'avc3') {
+          // VisualSampleEntry: 8 header + 78 fixed bytes, then child boxes (avcC, colr, pasp, btrt…)
+          for (const b of readBoxes(buf, p + 86, Math.min(entryEnd, stsd.end))) {
+            const q = b.start + b.header;
+            if (b.type === 'avcC') {
+              res.profileIdc = buf[q + 1];
+              res.levelIdc = buf[q + 3];
+              const nSps = buf[q + 5] & 0x1f;
+              if (nSps > 0) {
+                const len = buf.readUInt16BE(q + 6);
+                const sps = parseSps(buf.subarray(q + 8, q + 8 + len));
+                res.chromaFormatIdc = sps.chromaFormatIdc;
+                res.bitDepth = sps.bitDepthLuma || 8;
+                if (typeof sps.fullRange === 'boolean') res.fullRange = sps.fullRange;
+                if (sps.matrix !== undefined) { res.primaries = sps.primaries; res.transfer = sps.transfer; res.matrix = sps.matrix; }
+              }
+            } else if (b.type === 'colr' && buf.toString('latin1', q, q + 4) === 'nclx') {
+              res.colr = {
+                primaries: buf.readUInt16BE(q + 4),
+                transfer: buf.readUInt16BE(q + 6),
+                matrix: buf.readUInt16BE(q + 8),
+                fullRange: (buf[q + 10] & 0x80) !== 0
+              };
+            }
+          }
+          res.profile = { 66: 'Baseline', 77: 'Main', 88: 'Extended', 100: 'High', 110: 'High 10', 122: 'High 4:2:2', 244: 'High 4:4:4' }[res.profileIdc] || String(res.profileIdc);
+        }
       }
+      const stsz = stbl && child(buf, stbl, 'stsz');
+      if (stsz && !res.sampleCount) res.sampleCount = buf.readUInt32BE(stsz.start + stsz.header + 8);
+      const stss = stbl && child(buf, stbl, 'stss');
+      if (stss && res.syncSamples < 0) res.syncSamples = buf.readUInt32BE(stss.start + stss.header + 4);
     }
     res.hasAudio = res.audioTracks > 0;
     res.ok = true;
@@ -211,6 +317,13 @@ export function checkSkinMedia(skinDir, assets) {
     const label = `assets.${slot} (${assets[slot]})`;
     if (!p.ok) { errors.push(`${label} 不是有效的 MP4：${p.error}`); continue; }
     if (p.codec !== 'avc1') errors.push(`${label} 编码必须是 H.264 (avc1)，实际 ${p.codec || '未知'}`);
+    if (p.profileIdc !== 100) errors.push(`${label} 必须是 H.264 High profile 8bit，实际 ${p.profile || '未知'}`);
+    if (p.chromaFormatIdc !== 1 || p.bitDepth !== 8) errors.push(`${label} 必须是 yuv420p 8bit（chroma_format_idc=${p.chromaFormatIdc}, bitDepth=${p.bitDepth}）`);
+    if (p.fullRange === true || (p.colr && p.colr.fullRange)) errors.push(`${label} 不允许全范围（yuvj / pc range），请按限定范围 tv 重新编码`);
+    const matrix = p.colr ? p.colr.matrix : p.matrix;
+    if (matrix !== null && matrix !== undefined && matrix !== 1) errors.push(`${label} 色彩矩阵必须是 bt709（matrix_coefficients=1），实际 ${matrix}`);
+    if (p.syncSamples < 0) errors.push(`${label} 缺少 stss（每帧都是关键帧），必须单 GOP：只有第 0 帧是关键帧`);
+    else if (p.syncSamples !== 1) errors.push(`${label} 必须单 GOP（只有第 0 帧是关键帧），实际 ${p.syncSamples} 个关键帧`);
     if (p.videoTracks !== 1) errors.push(`${label} 必须只有 1 条视频轨，实际 ${p.videoTracks}`);
     if (p.hasAudio) errors.push(`${label} 不允许带音轨`);
     if (!p.faststart) errors.push(`${label} 必须 faststart（moov 位于 mdat 之前，编码加 -movflags +faststart）`);
@@ -243,7 +356,8 @@ export function checkSkinMedia(skinDir, assets) {
         if (entry.frame !== 0) errors.push(`${MOTION_LOCK_FILE} 中 ${slot}.frame 必须为 0`);
       }
     }
-    info.push(`${slot}: avc1 ${p.width}×${p.height} ${p.durationSec.toFixed(2)}s ${(buf.length / 1048576).toFixed(2)} MB faststart`);
+    const tag = v => (v === null || v === undefined ? '?' : v);
+    info.push(`${slot}: avc1 ${p.profile} ${p.width}×${p.height} ${p.sampleCount}f/${p.syncSamples}key ${p.durationSec.toFixed(2)}s ${(buf.length / 1048576).toFixed(2)} MB ${p.fullRange ? 'pc' : 'tv'} ${tag(p.primaries)}/${tag(p.transfer)}/${tag(p.matrix)}${p.colr ? ' colr' : ''} faststart`);
   }
   return { errors, info };
 }

@@ -15,6 +15,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -419,6 +420,24 @@ function checkSourceSkins() {
       errors.push(`probeMp4 解析 tiny-loop.mp4 异常: ${JSON.stringify(p)}`);
     }
     if (detectImageKind(fs.readFileSync(TINY_MP4))) errors.push('detectImageKind 把 MP4 误判为图片');
+    // negative fixture: Main profile, full-range bt601 (yuvj420p), keyframe every 6 frames → all three must be rejected
+    const badPath = path.join(ROOT, 'tests', 'fixtures', 'tiny-bad-fullrange-gop.mp4');
+    if (!fs.existsSync(badPath)) {
+      errors.push('缺失测试夹具 tests/fixtures/tiny-bad-fullrange-gop.mp4');
+    } else {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qw-verify-media-'));
+      try {
+        fs.mkdirSync(path.join(tmp, 'assets'));
+        fs.copyFileSync(badPath, path.join(tmp, 'assets', 'w.mp4'));
+        fs.copyFileSync(path.join(SKINS_SRC_DIR, '07-velvet-veil', 'assets', 'wallpaper.jpg'), path.join(tmp, 'assets', 'w.jpg'));
+        const bad = checkSkinMedia(tmp, { wallpaper: 'assets/w.jpg', wallpaperVideo: 'assets/w.mp4' }).errors.join('\n');
+        for (const [need, label] of [['High profile', 'High profile'], ['全范围', '全范围'], ['单 GOP', '单关键帧'], ['bt709', 'bt709 矩阵'], ['motion.lock.json', 'lock']]) {
+          if (!bad.includes(need)) errors.push(`素材门禁未拦截不合规视频的 ${label} 问题`);
+        }
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
     if (probeMp4(fs.readFileSync(path.join(SKINS_SRC_DIR, '07-velvet-veil', 'assets', 'mascot-chibi.png'))).ok) {
       errors.push('probeMp4 把 PNG 误判为 MP4');
     }
@@ -476,13 +495,23 @@ function checkAntiUpgradeRegression() {
 
   // Media types come from the skin.json slot name, never from the URL: blob: URLs carry no extension, and the two
   // ad-hoc sniffers that once lived here disagreed with each other
-  const sniffRegex = /\bisVideo(?:Src|Url|Path)\b|data:video|\\\.(?:mp4|webm|mov)\b|(?:\(\?:|\(|\|)(?:mp4|webm|mov)(?:\||\))/i;
+  const SNIFF_RULES = [
+    /\bisVideo(?:Src|Url|Path|File|Asset)?\b/,                                  // isVideoSrc(…) style helpers
+    /data:video/i,                                                             // data:video/… prefix checks
+    /\\\.(?:mp4|webm|mov|m4v)\b/i,                                             // /\.mp4$/ regex literals
+    /(?:\(\?:|\(|\|)(?:mp4|webm|mov|m4v)(?:\||\))/i,                           // (mp4|webm) alternations
+    /\.(?:endsWith|includes|indexOf|lastIndexOf|match|search)\(\s*['"`]\.?(?:mp4|webm|mov|m4v)\b/i, // .endsWith('.mp4')
+    /\.(?:startsWith|includes|indexOf|match|test)\(\s*['"`/^\\]*video\\?\//i, // type.startsWith('video/')
+    /\^video\\/i                                                               // /^video\// regex literals (the comment stripper eats the trailing //)
+  ];
+  // files allowed to talk about video URLs/types (the registry only stores what the daemon's chunk publishes)
+  const SNIFF_ALLOW = new Set([path.join('extension', 'src', 'mediaRegistry.js')]);
   let videoCreateSites = 0;
   for (const file of walkFiles(EXT_SRC_DIR, p => p.endsWith('.js'))) {
     const stripped = stripCommentsPreserveLines(fs.readFileSync(file, 'utf8'), false);
     const rel = path.relative(ROOT, file);
     stripped.split('\n').forEach((line, idx) => {
-      if (sniffRegex.test(line)) violations.push(`${rel}:${idx + 1} 疑似按扩展名嗅探视频（必须由 wallpaperVideo / introVideo 槽位声明类型）`);
+      if (!SNIFF_ALLOW.has(rel) && SNIFF_RULES.some(r => r.test(line))) violations.push(`${rel}:${idx + 1} 疑似按扩展名嗅探视频（必须由 wallpaperVideo / introVideo 槽位声明类型）`);
       if (/createElement\(\s*['"]video['"]\s*\)/.test(line)) {
         videoCreateSites += 1;
         if (!rel.endsWith(path.join('engines', 'introEngine.js'))) violations.push(`${rel}:${idx + 1} 只允许 introEngine 的 acquireIntroVideo 动态创建 <video>`);
@@ -506,8 +535,29 @@ function checkAntiUpgradeRegression() {
       violations.push('introEngine.acquireIntroVideo 必须先 media.add(v) 与 __QWEN_SKIN_MEDIA__.track(v)，再设置 src');
     }
     if (/\bloadIntroMedia\b/.test(introCode)) violations.push('introEngine 不得再为壁纸/开场图加载视频（loadIntroMedia 已删除）');
-    const releaseCalls = (introCode.match(/releaseMedia\(\)/g) || []).length;
-    if (releaseCalls < 5) violations.push(`introEngine 的 releaseMedia() 出口不足（finish / abort / reduced / 帘幕遮住 / 放弃起播），实际 ${releaseCalls} 处`);
+    // every exit path must free the intro clip — asserted per path, so dropping any single call turns the gate red
+    const between = (from, to) => {
+      const a = introCode.indexOf(from);
+      if (a < 0) return '';
+      const b = introCode.indexOf(to, a + from.length);
+      return b < 0 ? '' : introCode.slice(a, b + to.length);
+    };
+    const RELEASE = 'releaseMedia()';
+    const releasePaths = [
+      ['finish()', between('const finish = () => {', '\n    };').includes(RELEASE)],
+      ['ctrl.abort()', (introCode.split('\n').find(l => /^\s*abort\(\) \{/.test(l)) || '').includes(RELEASE)],
+      ['skip()（跳过 / stopIntro / 关皮肤立即释放）', between('const skip = () => {', '\n    };').includes(RELEASE)],
+      ['超时 / 加载失败（race catch → finish）', /new Error\('timeout'\)[\s\S]{0,120}\]\)\.then\([\s\S]{0,400}\}\)\.catch\(\(\) => finish\(\)\)/.test(introCode)],
+      ['setup 抛错（catch → finish）', /try \{ setup\([^\n]{0,80}?\); \} catch \(err\) \{[^}\n]*finish\(\); \}/.test(introCode)],
+      ['帘幕完全遮住（!oldVisible）', /if \(!oldVisible\) \{\s*curtainCovered = true;/.test(introCode) && /if \(curtainCovered && media\.size\) releaseMedia\(\);/.test(introCode)],
+      ['reduced-motion（runReduced）', between('function runReduced(', '\n      out.setTransform').includes(RELEASE)],
+      ['显影后到 glint 仍未就绪（放弃起播）', /\} else if \(t >= C\.glint\) \{\s*releaseMedia\(\);/.test(introCode)],
+      ['视频 error 回调', /v\.onerror = \(\) => \{ releaseMedia\(\); \};/.test(introCode)],
+      ['视频回调里 if (aborted)', /v\.onloadeddata = \(\) => \{ if \(aborted\) releaseMedia\(\); \};/.test(introCode)]
+    ];
+    for (const [label, ok] of releasePaths) {
+      if (!ok) violations.push(`introEngine 的开场视频释放路径缺失：${label}`);
+    }
   }
 
   record(
